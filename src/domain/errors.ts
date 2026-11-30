@@ -1,0 +1,42 @@
+/**
+ * Codes d'erreur de l'API et messages en français.
+ * Format de réponse unique : { "error": { "code": "…", "message": "…" } }
+ */
+
+export const ERROR_MESSAGES = {
+  VALIDATION_ERROR: 'Certaines informations sont invalides.',
+  UNAUTHENTICATED: 'Votre session a expiré. Reconnectez-vous.',
+  INVALID_CREDENTIALS:
+    'E-mail ou mot de passe incorrect. Après 5 essais incorrects, le compte est bloqué 30 minutes.',
+  PASSWORD_CHANGE_REQUIRED: 'Vous devez changer votre mot de passe avant de continuer.',
+  INVALID_CURRENT_PASSWORD: 'Le mot de passe actuel est incorrect.',
+  PASSWORD_REUSE: "Le nouveau mot de passe doit être différent de l'actuel.",
+  INVALID_TOKEN: 'Ce lien est invalide ou a expiré.',
+  REFRESH_INVALID: 'Votre session a expiré. Reconnectez-vous.',
+  CSRF_INVALID: 'La requête a été refusée (protection CSRF).',
+  FORBIDDEN: "Vous n'avez pas la permission d'effectuer cette action.",
+  NOT_FOUND: "L'élément demandé est introuvable.",
+  ROUTE_NOT_FOUND: "Cette adresse d'API n'existe pas.",
+  CONFLICT: 'Cet élément existe déjà.',
+  EMAIL_ALREADY_USED: 'Un administrateur utilise déjà cette adresse e-mail.',
+  ROLE_NAME_TAKEN: 'Un rôle porte déjà ce nom.',
+  SELF_ROLE_CHANGE: 'Vous ne pouvez pas modifier votre propre rôle.',
+  SELF_DISABLE: 'Vous ne pouvez pas désactiver votre propre compte.',
+  SUPER_ADMIN_PROTECTED: 'Seul un Super Admin peut modifier ou désactiver un Super Admin.',
+  LAST_SUPER_ADMIN: 'Il doit rester au moins un Super Admin actif.',
+  SYSTEM_ROLE_LOCKED: 'Les permissions du rôle Super Admin ne peuvent pas être modifiées.',
+  INVITED_ADMIN_STATUS: "Un administrateur invité devient actif en acceptant l'invitation.",
+  TOO_MANY_REQUESTS: 'Trop de tentatives. Réessayez dans quelques minutes.',
+  INTERNAL_ERROR: 'Une erreur inattendue est survenue. Réessayez plus tard.',
+} as const;
+
+export type ErrorCode = keyof typeof ERROR_MESSAGES;
+
+export interface ApiErrorBody {
+  error: {
+    code: ErrorCode;
+    message: string;
+    /** Détail des champs invalides (erreurs de validation uniquement). */
+    fields?: Record<string, string>;
+  };
+}

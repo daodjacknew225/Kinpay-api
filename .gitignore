@@ -1,0 +1,25 @@
+# Dépendances et build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets — ne jamais committer
+.env
+.env.*
+!.env.example
+
+# Documents KYC stockés en local (développement)
+storage/
+
+# Journaux
+npm-debug.log*
+*.log
+
+# Éditeurs et système
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db

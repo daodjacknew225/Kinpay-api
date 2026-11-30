@@ -1,0 +1,896 @@
+openapi: 3.0.3
+info:
+  title: API KinPay — console d'administration
+  version: 0.1.0
+  description: >
+    Phase 1. Sprint 1 (+ documents privés) : authentification, profil, rôles, administrateurs, journal
+    d'audit.
+
+    Les routes des sprints 2 (comptes, KYC) et 3 (tableau de bord, paramètres) seront ajoutées à ce fichier.
+
+
+    - Toutes les routes `/admin/*` (hors `/admin/auth/*`) exigent un JWT d'accès (`Authorization: Bearer …`)
+      et la permission indiquée (`x-permission`).
+    - Les routes `/admin/auth/refresh` et `/admin/auth/logout` utilisent le cookie `kp_refresh` et exigent
+      l'en-tête `X-CSRF-Token`, égal au cookie `kp_csrf`.
+    - Erreurs : `{ "error": { "code": "…", "message": "…" } }`, messages en français.
+servers:
+  - url: http://localhost:8080/api
+    description: Docker Compose (via nginx)
+  - url: http://localhost:3000/api
+    description: API lancée avec npm run dev:api
+tags:
+  - name: Authentification
+  - name: Rôles
+  - name: Administrateurs
+  - name: Audit
+  - name: Public
+  - name: Documents
+security:
+  - bearer: []
+paths:
+  /admin/auth/login:
+    post:
+      tags:
+        - Authentification
+      summary: Connexion (e-mail + mot de passe)
+      description: >
+        5 échecs consécutifs bloquent le compte 30 minutes. Le message d'erreur est le même que l'e-mail
+        existe ou non.
+
+        Pose les cookies `kp_refresh` (httpOnly, path /api/admin/auth) et `kp_csrf`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Connecté
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /admin/auth/refresh:
+    post:
+      tags:
+        - Authentification
+      summary: Nouveau jeton d'accès (rotation du jeton de rafraîchissement)
+      security:
+        - refreshCookie: []
+          csrf: []
+      responses:
+        '200':
+          description: Session prolongée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/auth/logout:
+    post:
+      tags:
+        - Authentification
+      summary: Déconnexion (révoque la session)
+      security:
+        - refreshCookie: []
+          csrf: []
+      responses:
+        '204':
+          description: Déconnecté
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/auth/forgot-password:
+    post:
+      tags:
+        - Authentification
+      summary: Demande de réinitialisation (lien valable 1 h envoyé par e-mail)
+      description: Réponse identique que l'adresse corresponde à un compte ou non.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordInput'
+      responses:
+        '202':
+          description: Demande prise en compte
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+  /admin/auth/reset-password:
+    post:
+      tags:
+        - Authentification
+      summary: Choix d'un nouveau mot de passe depuis le lien reçu
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenPassword'
+      responses:
+        '204':
+          description: Mot de passe modifié
+          sessions fermées: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/auth/accept-invite:
+    post:
+      tags:
+        - Authentification
+      summary: Activation d'un compte invité (lien à usage unique, 48 h)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenPassword'
+      responses:
+        '204':
+          description: Compte activé
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/auth/change-password:
+    post:
+      tags:
+        - Authentification
+      summary: Changement de mot de passe (obligatoire à la première connexion du Super Admin initial)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordInput'
+      responses:
+        '200':
+          description: Profil mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/me:
+    get:
+      tags:
+        - Authentification
+      summary: Administrateur connecté (nom, initiales, rôle, permissions)
+      responses:
+        '200':
+          description: Profil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Error'
+  /admin/roles:
+    get:
+      tags:
+        - Rôles
+      summary: Liste des rôles avec leur nombre d'administrateurs et leurs permissions
+      x-permission: ROLES:VIEW
+      responses:
+        '200':
+          description: Rôles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Role'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - Rôles
+      summary: Création d'un rôle (sans permission)
+      x-permission: ROLES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoleInput'
+      responses:
+        '201':
+          description: Rôle créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/roles/{id}/permissions:
+    put:
+      tags:
+        - Rôles
+      summary: Remplace la matrice de permissions d'un rôle
+      description: Refusé (409) pour le rôle Super Admin.
+      x-permission: ROLES:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRolePermissionsInput'
+      responses:
+        '200':
+          description: Rôle mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins:
+    get:
+      tags:
+        - Administrateurs
+      summary: Liste des administrateurs
+      x-permission: ADMINS:VIEW
+      parameters:
+        - in: query
+          name: roleId
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Administrateurs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Admin'
+  /admin/admins/invite:
+    post:
+      tags:
+        - Administrateurs
+      summary: Invitation par e-mail (lien à usage unique valable 48 h)
+      x-permission: ADMINS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteAdminInput'
+      responses:
+        '201':
+          description: Invitation envoyée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins/{id}:
+    patch:
+      tags:
+        - Administrateurs
+      summary: Modifie le statut ou le rôle d'un administrateur
+      description: >
+        Interdit de modifier son propre rôle ou de se désactiver. Un Super Admin n'est modifiable que par un
+        Super Admin.
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminInput'
+      responses:
+        '200':
+          description: Administrateur mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/audit:
+    get:
+      tags:
+        - Audit
+      summary: Journal d'audit (lecture seule, IP masquée au dernier octet)
+      x-permission: AUDIT:VIEW
+      parameters:
+        - $ref: '#/components/parameters/AuditAdmin'
+        - $ref: '#/components/parameters/AuditType'
+        - $ref: '#/components/parameters/AuditFrom'
+        - $ref: '#/components/parameters/AuditTo'
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page du journal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditList'
+  /admin/audit/export.csv:
+    get:
+      tags:
+        - Audit
+      summary: Export CSV (séparateur « ; », UTF-8 avec BOM, IP masquées)
+      x-permission: AUDIT:VIEW
+      parameters:
+        - $ref: '#/components/parameters/AuditAdmin'
+        - $ref: '#/components/parameters/AuditType'
+        - $ref: '#/components/parameters/AuditFrom'
+        - $ref: '#/components/parameters/AuditTo'
+      responses:
+        '200':
+          description: Fichier CSV
+          content:
+            text/csv:
+              schema:
+                type: string
+  /public/site-settings:
+    get:
+      tags:
+        - Public
+      summary: Textes du site public (null = non renseigné, affiché entre crochets)
+      security: []
+      responses:
+        '200':
+          description: Réglages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  PRICING_GRID:
+                    type: string
+                    nullable: true
+                  BCC_LICENSE_REFERENCE:
+                    type: string
+                    nullable: true
+                  ADDRESS:
+                    type: string
+                    nullable: true
+                  SUPPORT_PHONE:
+                    type: string
+                    nullable: true
+                  SUPPORT_EMAIL:
+                    type: string
+                    nullable: true
+  /files/{key}:
+    get:
+      tags:
+        - Documents
+      summary: Lecture d'un document privé par lien signé (5 min)
+      description: >-
+        Le lien complet est fourni par l'API (ex. URL d'un document KYC). Aucun JWT : la signature HMAC sert
+        d'autorisation. 403 si le lien est expiré ou falsifié.
+      security: []
+      parameters:
+        - in: path
+          name: key
+          required: true
+          schema:
+            type: string
+          description: Chemin du fichier, ex. kyc/<dossier>/id-front.png
+        - in: query
+          name: expires
+          required: true
+          schema:
+            type: integer
+        - in: query
+          name: signature
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Fichier
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: kp_refresh
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AuditAdmin:
+      in: query
+      name: adminId
+      schema:
+        type: string
+        format: uuid
+    AuditType:
+      in: query
+      name: type
+      schema:
+        $ref: '#/components/schemas/AuditType'
+    AuditFrom:
+      in: query
+      name: from
+      schema:
+        type: string
+        format: date-time
+    AuditTo:
+      in: query
+      name: to
+      schema:
+        type: string
+        format: date-time
+  responses:
+    Error:
+      description: Erreur
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: Données invalides (code VALIDATION_ERROR, détail par champ dans `fields`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              example: INVALID_CREDENTIALS
+            message:
+              type: string
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 128
+      description: Au moins une lettre et un chiffre.
+    TokenPassword:
+      type: object
+      required:
+        - token
+        - password
+      properties:
+        token:
+          type: string
+        password:
+          $ref: '#/components/schemas/Password'
+    Screen:
+      type: string
+      enum:
+        - DASHBOARD
+        - ACCOUNTS
+        - KYC
+        - CURRENCIES
+        - FEES
+        - MODULES
+        - ADMINS
+        - ROLES
+        - AUDIT
+        - SUPPORT
+        - SITE_CONTENT
+    PermissionAction:
+      type: string
+      enum:
+        - VIEW
+        - EDIT
+        - APPROVE
+        - DELETE
+    PermissionRef:
+      type: object
+      required:
+        - screen
+        - action
+      properties:
+        screen:
+          $ref: '#/components/schemas/Screen'
+        action:
+          $ref: '#/components/schemas/PermissionAction'
+    PermissionKey:
+      type: string
+      example: ACCOUNTS:EDIT
+    Me:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        fullName:
+          type: string
+          example: Chadrack KALUME
+        initials:
+          type: string
+          example: CK
+        email:
+          type: string
+        role:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            key:
+              type: string
+              nullable: true
+          required:
+            - id
+            - name
+            - key
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionKey'
+        mustChangePassword:
+          type: boolean
+        counters:
+          type: object
+          properties:
+            kycPending:
+              type: integer
+              nullable: true
+          required:
+            - kycPending
+      required:
+        - id
+        - firstName
+        - lastName
+        - fullName
+        - initials
+        - email
+        - role
+        - permissions
+        - mustChangePassword
+        - counters
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          example: 900
+        me:
+          $ref: '#/components/schemas/Me'
+      required:
+        - accessToken
+        - expiresIn
+        - me
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+          nullable: true
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        isSystem:
+          type: boolean
+        adminCount:
+          type: integer
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionKey'
+      required:
+        - id
+        - key
+        - name
+        - description
+        - isSystem
+        - adminCount
+        - permissions
+    Admin:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        shortName:
+          type: string
+          example: M. Lukusa
+        email:
+          type: string
+        status:
+          $ref: '#/components/schemas/AdminStatus'
+        role:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+          required:
+            - id
+            - name
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastActiveAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - firstName
+        - lastName
+        - shortName
+        - email
+        - status
+        - role
+        - lastLoginAt
+        - lastActiveAt
+        - createdAt
+    AuditType:
+      type: string
+      enum:
+        - AUTH
+        - KYC
+        - ACCOUNT
+        - SETTINGS
+        - ROLES
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        adminId:
+          type: string
+          format: uuid
+          nullable: true
+        adminName:
+          type: string
+          nullable: true
+          description: null = « Inconnu »
+        type:
+          $ref: '#/components/schemas/AuditType'
+        action:
+          type: string
+          example: ROLE_PERMISSIONS_UPDATED
+        actionLabel:
+          type: string
+          example: Permissions modifiées
+        targetType:
+          type: string
+          nullable: true
+        targetId:
+          type: string
+          nullable: true
+        targetLabel:
+          type: string
+          nullable: true
+        detail:
+          type: string
+          nullable: true
+        ip:
+          type: string
+          example: 197.157.12.x
+      required:
+        - id
+        - createdAt
+        - adminId
+        - adminName
+        - type
+        - action
+        - actionLabel
+        - targetType
+        - targetId
+        - targetLabel
+        - detail
+        - ip
+    AuditList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLog'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        admins:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+            required:
+              - id
+              - name
+      required:
+        - items
+        - page
+        - pageSize
+        - total
+        - admins
+    LoginInput:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    ForgotPasswordInput:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+    ChangePasswordInput:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+        newPassword:
+          $ref: '#/components/schemas/Password'
+    CreateRoleInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        description:
+          type: string
+          maxLength: 200
+    UpdateRolePermissionsInput:
+      type: object
+      required:
+        - permissions
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionRef'
+    InviteAdminInput:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - email
+        - roleId
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        roleId:
+          type: string
+          format: uuid
+    UpdateAdminInput:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        roleId:
+          type: string
+          format: uuid
+    AdminStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INVITED
+        - DISABLED

@@ -1,0 +1,5 @@
+# Fins de ligne Unix partout (scripts exécutés sur le VPS Linux, Prettier en LF)
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.ico binary

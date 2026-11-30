@@ -1,0 +1,424 @@
+// KinPay — schéma de données MySQL 8.4 (phase 1 : console d'administration)
+// Voir docs/SPECS.md §3 et docs/DECISIONS.md (D7, D9, D13).
+// Montants en Decimal(18,2), dates en UTC (affichées en heure de Kinshasa).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Énumérations ─────────────────────────────────────────────
+
+enum AdminStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum PermissionAction {
+  VIEW
+  EDIT
+  APPROVE
+  DELETE
+}
+
+/// Lignes de la matrice de permissions (maquette Roles.dc.html)
+enum Screen {
+  DASHBOARD
+  ACCOUNTS
+  KYC
+  CURRENCIES
+  FEES
+  MODULES
+  ADMINS
+  ROLES
+  AUDIT
+  SUPPORT
+  SITE_CONTENT
+}
+
+enum AccountType {
+  CLIENT
+  AGENT
+  MERCHANT
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum KycStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INFO_REQUESTED
+}
+
+/// Fixe les documents demandés : client/agent = recto + verso + selfie ; marchand = + RCCM
+enum KycProfile {
+  CLIENT
+  AGENT
+  MERCHANT
+}
+
+enum KycDocumentKind {
+  ID_FRONT
+  ID_BACK
+  SELFIE
+  RCCM
+}
+
+enum IdType {
+  VOTER_CARD
+  PASSPORT
+  DRIVER_LICENSE
+}
+
+enum KycReason {
+  ILLEGIBLE_PHOTO
+  EXPIRED_ID
+  SELFIE_MISMATCH
+  INCONSISTENT_INFO
+}
+
+enum RateSource {
+  MANUAL
+  API
+}
+
+enum FeeOperation {
+  P2P_TRANSFER
+  MERCHANT_PAYMENT
+  MOBILE_MONEY_DEPOSIT
+  MOBILE_MONEY_WITHDRAWAL
+  AGENT_WITHDRAWAL
+  CURRENCY_EXCHANGE
+  BILL_PAYMENT
+  AIRTIME
+}
+
+enum FeePayer {
+  SENDER
+  MERCHANT
+  CLIENT
+}
+
+enum AuditType {
+  AUTH
+  KYC
+  ACCOUNT
+  SETTINGS
+  ROLES
+}
+
+enum AdminTokenType {
+  INVITE
+  PASSWORD_RESET
+}
+
+// ─── Administrateurs, rôles, sessions ─────────────────────────
+
+model Admin {
+  id                 String      @id @default(uuid()) @db.Char(36)
+  firstName          String
+  lastName           String
+  /// Stocké en minuscules
+  email              String      @unique @db.VarChar(254)
+  /// Null tant que l'invitation n'est pas acceptée
+  passwordHash       String?     @db.VarChar(255)
+  roleId             String      @db.Char(36)
+  status             AdminStatus @default(INVITED)
+  mustChangePassword Boolean     @default(false)
+  failedLoginCount   Int         @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  lastActiveAt       DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  role          Role            @relation(fields: [roleId], references: [id])
+  refreshTokens RefreshToken[]
+  tokens        AdminToken[]
+  auditLogs     AuditLog[]
+  notes         InternalNote[]
+  kycReviews    KycSubmission[]
+
+  @@index([roleId])
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Char(36)
+  /// "SUPER_ADMIN" pour le rôle système Super Admin
+  key         String?  @unique
+  name        String   @unique
+  description String?  @db.VarChar(200)
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  admins      Admin[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id     String           @id @default(uuid()) @db.Char(36)
+  screen Screen
+  action PermissionAction
+
+  roles RolePermission[]
+
+  @@unique([screen, action])
+}
+
+model RolePermission {
+  roleId       String @db.Char(36)
+  permissionId String @db.Char(36)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  adminId   String    @db.Char(36)
+  /// SHA-256 du jeton ; le jeton en clair n'est jamais stocké
+  hash      String    @unique @db.Char(64)
+  /// Rotation : la réutilisation d'un jeton révoque toute la famille
+  familyId  String    @db.Char(36)
+  expiresAt DateTime
+  revokedAt DateTime?
+  ip        String?   @db.VarChar(45)
+  userAgent String?   @db.VarChar(500)
+  createdAt DateTime  @default(now())
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([familyId])
+}
+
+/// Liens d'invitation (48 h) et de réinitialisation de mot de passe, à usage unique
+model AdminToken {
+  id          String         @id @default(uuid()) @db.Char(36)
+  adminId     String         @db.Char(36)
+  type        AdminTokenType
+  hash        String         @unique @db.Char(64)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?        @db.Char(36)
+  createdAt   DateTime       @default(now())
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, type])
+}
+
+// ─── Comptes clients / agents / marchands ─────────────────────
+
+model Account {
+  id               String        @id @default(uuid()) @db.Char(36)
+  type             AccountType
+  lastName         String?
+  firstName        String?
+  /// Raison sociale (marchands)
+  businessName     String?
+  /// Format E.164 (+243…)
+  phone            String        @unique @db.VarChar(20)
+  email            String?       @db.VarChar(254)
+  birthDate        DateTime?     @db.Date
+  address          String?       @db.VarChar(255)
+  commune          String?
+  city             String?
+  status           AccountStatus @default(ACTIVE)
+  blockReason      String?       @db.Text
+  blockedAt        DateTime?
+  /// 0 à 2 (contrainte CHECK en SQL)
+  kycLevel         Int           @default(0)
+  /// Défini par l'application mobile (phase 2)
+  pinHash          String?       @db.VarChar(255)
+  pinResetRequired Boolean       @default(false)
+  /// Null = compte créé depuis l'application mobile
+  createdById      String?       @db.Char(36)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  lastLoginAt      DateTime?
+
+  kycSubmissions KycSubmission[]
+  notes          InternalNote[]
+
+  @@index([type, status])
+  @@index([type, kycLevel])
+  @@index([type, createdAt])
+}
+
+model KycSubmission {
+  id                String     @id @default(uuid()) @db.Char(36)
+  accountId         String     @db.Char(36)
+  profile           KycProfile
+  requestedLevel    Int
+  status            KycStatus  @default(PENDING)
+  idType            IdType
+  /// AES-256-GCM, format « iv.tag.chiffré » en base64
+  idNumberEncrypted String     @db.VarChar(255)
+  idLast4           String     @db.VarChar(4)
+  /// { photosReadable, nameMatches, idValid, selfieMatches }
+  checklist         Json
+  reason            KycReason?
+  reviewedById      String?    @db.Char(36)
+  reviewedAt        DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  account    Account       @relation(fields: [accountId], references: [id])
+  reviewedBy Admin?        @relation(fields: [reviewedById], references: [id])
+  documents  KycDocument[]
+
+  @@index([status, createdAt])
+  @@index([accountId])
+}
+
+model KycDocument {
+  id           String          @id @default(uuid()) @db.Char(36)
+  submissionId String          @db.Char(36)
+  kind         KycDocumentKind
+  /// Clé dans le bucket privé ; accès par URL signée de 5 minutes
+  storageKey   String          @unique @db.VarChar(255)
+  mimeType     String
+  size         Int
+  createdAt    DateTime        @default(now())
+
+  submission KycSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+}
+
+/// Plafonds par niveau et par devise ; null = « [À DÉFINIR] »
+model KycLevelLimit {
+  level          Int
+  currency       String   @db.Char(3)
+  perTransaction Decimal? @db.Decimal(18, 2)
+  perDay         Decimal? @db.Decimal(18, 2)
+  maxBalance     Decimal? @db.Decimal(18, 2)
+  updatedById    String?  @db.Char(36)
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  currencyRef Currency @relation(fields: [currency], references: [code])
+
+  @@id([level, currency])
+}
+
+// ─── Paramètres ───────────────────────────────────────────────
+
+model Currency {
+  code      String  @id @db.Char(3)
+  name      String
+  symbol    String
+  /// Une seule devise par défaut (garanti par l'API : MySQL n'a pas d'index partiel)
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+
+  limits KycLevelLimit[]
+  fees   Fee[]
+}
+
+/// Historique : une ligne par changement, jamais modifiée
+model ExchangeRate {
+  id          String     @id @default(uuid()) @db.Char(36)
+  base        String     @db.Char(3)
+  quote       String     @db.Char(3)
+  buy         Decimal    @db.Decimal(18, 6)
+  sell        Decimal    @db.Decimal(18, 6)
+  source      RateSource @default(MANUAL)
+  createdById String?    @db.Char(36)
+  createdAt   DateTime   @default(now())
+
+  @@index([base, quote, createdAt(sort: Desc)])
+}
+
+/// Historique : chaque enregistrement ajoute une version ;
+/// grille courante = dernière version par (operation, currency)
+model Fee {
+  id          String       @id @default(uuid()) @db.Char(36)
+  operation   FeeOperation
+  currency    String       @db.Char(3)
+  fixed       Decimal?     @db.Decimal(18, 2)
+  percent     Decimal?     @db.Decimal(5, 2)
+  min         Decimal?     @db.Decimal(18, 2)
+  max         Decimal?     @db.Decimal(18, 2)
+  payer       FeePayer
+  updatedById String?      @db.Char(36)
+  updatedAt   DateTime     @default(now())
+
+  currencyRef Currency @relation(fields: [currency], references: [code])
+
+  @@index([operation, currency, updatedAt(sort: Desc)])
+}
+
+model Module {
+  key         String   @id
+  name        String
+  phase       Int
+  enabled     Boolean  @default(false)
+  updatedById String?  @db.Char(36)
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+model InternalNote {
+  id        String   @id @default(uuid()) @db.Char(36)
+  accountId String   @db.Char(36)
+  authorId  String   @db.Char(36)
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  account Account @relation(fields: [accountId], references: [id])
+  author  Admin   @relation(fields: [authorId], references: [id])
+
+  @@index([accountId, createdAt])
+}
+
+// ─── Journal d'audit ──────────────────────────────────────────
+// Append-only : aucun endpoint de modification ou suppression,
+// et deux triggers MySQL refusent UPDATE et DELETE (voir migration).
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.Char(36)
+  /// Null = auteur inconnu (échec de connexion) ou application mobile
+  adminId     String?   @db.Char(36)
+  type        AuditType
+  /// Code stable, ex. KYC_APPROVED (voir packages/shared/src/audit-actions.ts)
+  action      String
+  targetType  String?
+  targetId    String?
+  /// Instantané affiché dans la colonne « Cible »
+  targetLabel String?   @db.VarChar(255)
+  /// Résumé lisible affiché dans la colonne « Détail »
+  detail      String?   @db.Text
+  before      Json?
+  after       Json?
+  /// Stockée complète, masquée au dernier octet à l'affichage et à l'export
+  ip          String?   @db.VarChar(45)
+  userAgent   String?   @db.VarChar(500)
+  createdAt   DateTime  @default(now())
+
+  admin Admin? @relation(fields: [adminId], references: [id])
+
+  @@index([createdAt(sort: Desc)])
+  @@index([adminId, createdAt])
+  @@index([type, createdAt])
+  @@index([targetType, targetId, createdAt])
+}
+
+/// Textes du site public fournis par KinPay ; vide = affiché entre crochets
+model SiteSetting {
+  key         String   @id
+  value       String?  @db.Text
+  updatedById String?  @db.Char(36)
+  updatedAt   DateTime @default(now()) @updatedAt
+}

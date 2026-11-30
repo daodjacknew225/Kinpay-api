@@ -1,0 +1,152 @@
+# Décisions — KinPay phase 1
+
+Ce fichier consigne les arbitrages pris en complément de `docs/SPECS.md` et des maquettes `design/*.dc.html`.
+En cas de contradiction, **ce fichier prévaut**, puis `SPECS.md`, puis les maquettes.
+
+Validé le 28/11/2026, révisé le 30/11/2026 (D12 à D18 : deux dépôts, MySQL, hébergement VPS, CI/CD).
+
+---
+
+## D1 — Structure du dépôt (**remplacée par D12**)
+
+- Monorepo npm workspaces à la racine `KINPAY/` : `apps/web`, `apps/api`, `packages/shared`.
+- L'ancien projet `KinPay-Front` (Angular 21) est déplacé dans `apps/web` en conservant son historique git.
+- Le rendu côté serveur (SSR, `@angular/ssr`) est **retiré** : le front est une application statique servie par nginx, qui relaie `/api` vers l'API (même origine).
+- Tests front avec Vitest (outil déjà en place dans le projet Angular), tests API avec Jest + Supertest.
+
+## D2 — Modules
+
+- On suit `SPECS.md` : **tous les modules de la phase 2 et au-delà sont désactivés** dans le seed, y compris « Inscription des clients ».
+- La maquette `Frais.dc.html` (où ce module apparaît activé) est fictive sur ce point.
+
+## D3 — Permissions du seed
+
+Écrans : Tableau de bord, Comptes, Validation KYC, Devises et taux, Frais et limites, Modules, Administrateurs, Rôles et permissions, Journal d'audit, Support, Contenu du site.
+Actions : Voir (`VIEW`), Créer / modifier (`EDIT`), Valider (`APPROVE`), Supprimer (`DELETE`).
+
+| Rôle            | Permissions                                                                                                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Super Admin** | Toutes les permissions sur tous les écrans.                                                                                                                                                          |
+| **Opérations**  | Tableau de bord (voir) ; Comptes (voir, modifier) ; KYC (voir) ; Devises et taux, Frais et limites, Modules (voir) ; Journal d'audit (voir) ; Support (voir, modifier).                              |
+| **Finance**     | Tableau de bord (voir) ; Comptes (voir) ; Devises et taux, Frais et limites (voir, modifier) ; Modules (voir) ; Journal d'audit (voir).                                                              |
+| **Support**     | Tableau de bord (voir) ; Comptes (voir) ; KYC (voir) ; Support (voir, modifier).                                                                                                                     |
+| **Conformité**  | Comme `SPECS.md` : Tableau de bord (voir) ; Comptes (voir, modifier) ; KYC (voir, modifier, valider) ; Devises et taux, Frais et limites (voir) ; Journal d'audit (voir) ; Support (voir, modifier). |
+
+Règles complémentaires :
+
+- **Administrateurs** et **Rôles et permissions** : réservés au Super Admin. Aucun autre rôle du seed ne les voit.
+- **Réinitialisation du code PIN** et **blocage / déblocage d'un compte** : exigent `Comptes : modifier`.
+- Validation, refus et demande de complément KYC : exigent `KYC : valider`.
+- Taux de change : `Devises et taux : modifier`. Frais et plafonds KYC : `Frais et limites : modifier`. Modules : `Modules : modifier`.
+- Invitation et modification d'un administrateur : `Administrateurs : modifier`. Matrice des rôles : `Rôles et permissions : modifier`.
+
+## D4 — Frais et plafonds par devise
+
+- Écran `/admin/parametres` : un **sélecteur CDF / USD** au-dessus de la grille de frais ; une ligne par opération **et** par devise.
+- Même principe pour les **plafonds KYC** (`KycLevelLimit`) : sélecteur CDF / USD, une ligne par niveau et par devise.
+- Chaque modification de frais crée une nouvelle ligne (`Fee` en ajout seul) ; la grille courante est la dernière version par couple (opération, devise). Idem pour les taux (`ExchangeRate`).
+
+## D5 — E-mails (**complétée par D16**)
+
+- Développement : **Mailpit** dans Docker Compose (interface web sur `http://localhost:8025`).
+- Production : variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
+- Modèles d'e-mails en français : **invitation** d'un administrateur (lien à usage unique valable 48 h) et **mot de passe oublié**.
+
+## D6 — Texte de l'écran KYC
+
+La mention sous les boutons de décision devient :
+
+> La décision est enregistrée dans le journal d'audit. La notification par SMS arrivera en phase 2.
+
+## D7 — KYC des agents et marchands
+
+- Même échelle de niveaux **0 à 2** pour tous les types de comptes.
+- Un agent ou un marchand doit **atteindre le niveau 2 pour être activé**.
+- `KycSubmission.profile` (`CLIENT | AGENT | MERCHANT`) fixe les documents demandés :
+  - client ou agent : pièce recto, pièce verso, selfie ;
+  - marchand : pièce recto, pièce verso, selfie **et RCCM**.
+- Libellés de la file d'attente dérivés de ce champ : « niveau N demandé » (client), « niveau agent » (agent), « RCCM + identité » (marchand).
+- Interprétation retenue pour « activé » : le statut du compte reste `ACTIVE | BLOCKED` (pas de nouveau statut) ; un agent ou un marchand est considéré **activé** quand `kycLevel = 2`. Les fonctions agent / marchand (phases suivantes) vérifieront ce niveau.
+
+## D8 — Indicateurs du tableau de bord
+
+- **Agents actifs** = agents au statut `ACTIVE`.
+- **Marchands en cours d'activation** = marchands ayant un dossier KYC au statut `PENDING` ou `INFO_REQUESTED`.
+
+## D9 — Ajouts au modèle de données (validés avec le schéma)
+
+- `Admin.mustChangePassword` (changement forcé à la première connexion du Super Admin du seed), `Admin.lastActiveAt` (dernière activité).
+- `AdminToken` : liens d'invitation et de réinitialisation de mot de passe (haché, usage unique, expiration).
+- `Role.key` : identifie le rôle Super Admin (`SUPER_ADMIN`) indépendamment de son nom.
+- `Account.pinHash`, `Account.pinResetRequired` : cible de « Réinitialiser le code PIN ».
+- `Account.createdById` : `null` = compte créé depuis l'application mobile.
+- `AuditLog.targetLabel`, `AuditLog.detail` : colonnes « Cible » et « Détail » du journal.
+- `KycSubmission.profile` (voir D7).
+- Adresse IP stockée complète dans `AuditLog`, **masquée au dernier octet** à l'affichage et dans l'export CSV.
+
+## D10 — Écrans hors maquettes
+
+Construits sur le gabarit de `Login.dc.html` : changement de mot de passe forcé, mot de passe oublié, réinitialisation, acceptation d'invitation.
+Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin/contenu`.
+
+## D11 — Sécurité (choix techniques)
+
+- JWT d'accès 15 min en mémoire côté front ; jeton de rafraîchissement en cookie `httpOnly`, `secure`, `sameSite=strict`, haché en base, avec rotation et révocation de toute la famille en cas de réutilisation.
+- Protection CSRF par double soumission (cookie `kp_csrf` lisible + en-tête `X-CSRF-Token`) sur les routes qui utilisent le cookie de rafraîchissement.
+- Pas de double authentification dans cette version ; l'étape de connexion est isolée dans `login.service.ts`.
+
+---
+
+## D12 — Deux projets séparés (remplace D1)
+
+- Deux dépôts GitHub indépendants :
+  - **API** : `https://github.com/daodjacknew225/Kinpay-api` (Node 20, Express, Prisma, MySQL) ;
+  - **Front** : `https://github.com/daodjacknew225/Kinpay-front` (Angular 21, sans SSR), qui conserve l'historique git de `KinPay-Front`.
+- Plus de monorepo ni de paquet partagé :
+  - le contrat entre les deux projets est `docs/openapi.yaml` (dépôt API) ; le front génère ses types TypeScript depuis ce fichier (`npm run api:types`) ;
+  - les énumérations et libellés français affichés à l'écran sont dans le front (`src/app/domain`) ; la validation (Zod) et les règles métier dans l'API (`src/domain`).
+- `docs/SPECS.md` et ce fichier sont dans le dépôt API ; les maquettes `design/` dans le dépôt front.
+
+## D13 — Base de données MySQL (remplace PostgreSQL 16 de SPECS.md)
+
+- **MySQL 8.4 LTS**, toujours avec Prisma. Identifiants en `CHAR(36)` (UUID), montants en `DECIMAL(18,2)`, dates en `DATETIME(3)` UTC.
+- Journal d'audit append-only : deux triggers MySQL (`BEFORE UPDATE`, `BEFORE DELETE`) refusent toute modification (`SIGNAL SQLSTATE '45000'`). Le serveur MySQL doit avoir `log_bin_trust_function_creators = 1` pour que la migration puisse créer les triggers.
+- Contraintes `CHECK` conservées (MySQL ≥ 8.0.16). L'unicité de la devise par défaut (index partiel en PostgreSQL) est garantie par l'API.
+- Bases : `kinpay` et `kinpay_test` (tests automatisés) sur le poste de développement ; `kinpay_recette` et `kinpay_prod` sur le VPS, chacune avec son utilisateur MySQL.
+
+## D14 — Environnements
+
+|               | Recette                           | Production                                                       |
+| ------------- | --------------------------------- | ---------------------------------------------------------------- |
+| Domaine       | `recette-kinpay.cd`               | `prod-kinpay.cd`                                                 |
+| Branche Git   | `develop`                         | `main`                                                           |
+| Déploiement   | automatique après les tests       | après approbation manuelle (environnement GitHub « production ») |
+| API (PM2)     | `kinpay-api-recette`, port 3001   | `kinpay-api-prod`, port 3000                                     |
+| Base MySQL    | `kinpay_recette`                  | `kinpay_prod`                                                    |
+| Documents KYC | `/var/lib/kinpay/recette/storage` | `/var/lib/kinpay/prod/storage`                                   |
+
+- Développement local : Docker uniquement sur le poste du développeur (MySQL + Mailpit).
+
+## D15 — Hébergement sur le VPS (Ubuntu, sans Docker)
+
+- nginx sert le front (fichiers statiques) et relaie `/api` vers l'API de l'environnement ; HTTPS par Let's Encrypt (certbot).
+- API lancée par PM2 ; secrets dans `/srv/kinpay/api/<env>/shared/.env` (jamais dans les dépôts).
+- Chaque déploiement crée un dossier `releases/<date>-<commit>` et bascule le lien `current` ; les 5 dernières versions sont gardées pour revenir en arrière.
+- GitHub Actions : lint + tests à chaque pull request et à chaque push ; déploiement par SSH (rsync) : `develop` → recette, `main` → production.
+
+## D16 — E-mails par Resend (complète D5)
+
+- Recette et production envoient par **Resend**, via son serveur SMTP (`smtp.resend.com`, port 465, utilisateur `resend`, mot de passe = clé API Resend). Le code d'envoi ne dépend donc pas du fournisseur.
+- Les domaines expéditeurs (`recette-kinpay.cd`, `prod-kinpay.cd`) doivent être vérifiés dans Resend.
+- Développement local : Mailpit.
+
+## D17 — Stockage des documents KYC (remplace MinIO / S3 de SPECS.md)
+
+- Les fichiers sont dans un **dossier privé du VPS**, hors de la racine web, lisible uniquement par l'utilisateur système de l'API.
+- Ils ne sont jamais servis directement par nginx : l'API délivre un **lien signé (HMAC-SHA256) valable 5 minutes**, vérifié à chaque lecture (`GET /api/files/...`).
+- Variables : `STORAGE_DIR`, `FILE_URL_SECRET`, `FILE_URL_TTL_SECONDS`.
+- Sauvegarde : le dossier de stockage doit être sauvegardé avec la base MySQL.
+
+## D18 — Nommage
+
+- L'environnement de test hébergé s'appelle **recette**, pour ne pas le confondre avec les tests automatisés.

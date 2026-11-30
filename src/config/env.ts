@@ -1,0 +1,59 @@
+import { z } from 'zod';
+
+const base64Key32 = z.string().refine((v) => Buffer.from(v, 'base64').length === 32, {
+  message: 'doit contenir 32 octets encodés en base64',
+});
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** Nom de l'environnement hébergé (affiché dans les journaux) : local, recette, production. */
+  APP_ENV: z.enum(['local', 'recette', 'production']).default('local'),
+  API_PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().startsWith('mysql://', 'doit être une URL MySQL (mysql://…)'),
+  WEB_ORIGIN: z.url(),
+
+  JWT_ACCESS_SECRET: z.string().min(32, 'doit contenir au moins 32 caractères'),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+  COOKIE_SECURE: z.stringbool().default(true),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+  TRUST_PROXY: z.string().default('1'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  KYC_ENCRYPTION_KEY: base64Key32,
+
+  // Stockage privé des documents KYC sur le disque du serveur (docs/DECISIONS.md, D17)
+  STORAGE_DIR: z.string().min(1).default('./storage'),
+  FILE_URL_SECRET: z.string().min(32, 'doit contenir au moins 32 caractères'),
+  FILE_URL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+
+  // E-mails : Mailpit en local, Resend (SMTP) en recette et en production
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().positive(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  SMTP_FROM: z.string().min(1),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | undefined;
+
+/** Variables d'environnement validées (lève une erreur explicite au démarrage si invalides). */
+export function env(): Env {
+  if (cached) return cached;
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((i) => `  - ${i.path.join('.')} : ${i.message}`)
+      .join('\n');
+    throw new Error(`Configuration invalide. Vérifiez le fichier .env :\n${details}`);
+  }
+  cached = parsed.data;
+  return cached;
+}
+
+/** Réservé aux tests : force la relecture de process.env. */
+export function resetEnvCache(): void {
+  cached = undefined;
+}

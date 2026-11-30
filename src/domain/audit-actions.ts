@@ -1,0 +1,50 @@
+import type { AuditType } from './enums';
+
+/**
+ * Codes stables des actions du journal d'audit, avec leur type et leur libellé français.
+ * Ajouter ici toute nouvelle action : l'API refuse d'écrire un code inconnu.
+ */
+export const AUDIT_ACTIONS = {
+  // Connexion et comptes administrateurs
+  LOGIN_SUCCEEDED: { type: 'AUTH', label: 'Connexion réussie' },
+  LOGIN_FAILED: { type: 'AUTH', label: 'Échec de connexion' },
+  ADMIN_LOCKED: { type: 'AUTH', label: 'Compte administrateur bloqué 30 min' },
+  LOGOUT: { type: 'AUTH', label: 'Déconnexion' },
+  REFRESH_TOKEN_REUSED: { type: 'AUTH', label: 'Réutilisation de session détectée' },
+  PASSWORD_CHANGED: { type: 'AUTH', label: 'Mot de passe modifié' },
+  PASSWORD_RESET_REQUESTED: { type: 'AUTH', label: 'Réinitialisation demandée' },
+  PASSWORD_RESET: { type: 'AUTH', label: 'Mot de passe réinitialisé' },
+  INVITE_ACCEPTED: { type: 'AUTH', label: 'Invitation acceptée' },
+
+  // Rôles et administrateurs
+  ROLE_CREATED: { type: 'ROLES', label: 'Rôle créé' },
+  ROLE_PERMISSIONS_UPDATED: { type: 'ROLES', label: 'Permissions modifiées' },
+  ADMIN_INVITED: { type: 'ROLES', label: 'Administrateur invité' },
+  ADMIN_ROLE_CHANGED: { type: 'ROLES', label: "Rôle d'un administrateur modifié" },
+  ADMIN_DISABLED: { type: 'ROLES', label: 'Administrateur désactivé' },
+  ADMIN_ENABLED: { type: 'ROLES', label: 'Administrateur réactivé' },
+
+  // Comptes (sprint 2)
+  ACCOUNT_CREATED: { type: 'ACCOUNT', label: 'Compte créé' },
+  ACCOUNT_BLOCKED: { type: 'ACCOUNT', label: 'Compte bloqué' },
+  ACCOUNT_UNBLOCKED: { type: 'ACCOUNT', label: 'Compte débloqué' },
+  ACCOUNT_PIN_RESET: { type: 'ACCOUNT', label: 'Code PIN réinitialisé' },
+  ACCOUNT_NOTE_ADDED: { type: 'ACCOUNT', label: 'Note interne ajoutée' },
+
+  // KYC (sprint 2)
+  KYC_APPROVED: { type: 'KYC', label: 'Dossier validé' },
+  KYC_REJECTED: { type: 'KYC', label: 'Dossier refusé' },
+  KYC_INFO_REQUESTED: { type: 'KYC', label: 'Complément demandé' },
+
+  // Paramètres (sprint 3)
+  EXCHANGE_RATE_UPDATED: { type: 'SETTINGS', label: 'Taux modifié' },
+  FEES_UPDATED: { type: 'SETTINGS', label: 'Frais modifiés' },
+  LIMITS_UPDATED: { type: 'SETTINGS', label: 'Plafonds modifiés' },
+  MODULE_TOGGLED: { type: 'SETTINGS', label: 'Module modifié' },
+} as const satisfies Record<string, { type: AuditType; label: string }>;
+
+export type AuditAction = keyof typeof AUDIT_ACTIONS;
+
+export function auditActionLabel(action: string): string {
+  return (AUDIT_ACTIONS as Record<string, { label: string }>)[action]?.label ?? action;
+}

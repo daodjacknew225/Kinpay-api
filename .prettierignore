@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+storage
+package-lock.json
+prisma/migrations
+docs/SPECS.md
+.vscode
