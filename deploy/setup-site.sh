@@ -92,7 +92,9 @@ EOF
 fi
 
 echo "▶ Redémarrage automatique de PM2 pour $OWNER"
-env PATH="$PATH:/usr/bin" pm2 startup systemd -u "$OWNER" --hp "$SITE" >/dev/null
+# Le dossier racine du site appartient à root : l'état de PM2 est rangé dans private/.pm2
+env PATH="$PATH:/usr/bin" pm2 startup systemd -u "$OWNER" --hp "$PRIVATE" >/dev/null
+systemctl daemon-reload
 systemctl enable "pm2-$OWNER" >/dev/null 2>&1 || true
 echo "  ✔ service pm2-$OWNER"
 

@@ -18,8 +18,8 @@ BASE="$SITE/private/api"
 DIR="$BASE/releases/$RELEASE"
 APP="kinpay-api-$ENV_NAME"
 PREVIOUS="$(readlink -f "$BASE/current" 2>/dev/null || true)"
-# Même PM2 que le service systemd pm2-<utilisateur> créé par setup-site.sh
-export PM2_HOME="$SITE/.pm2"
+# Même PM2 que le service systemd pm2-<utilisateur> créé par setup-site.sh (le dossier du site appartient à root)
+export PM2_HOME="$SITE/private/.pm2"
 
 echo "▶ Déploiement de $RELEASE sur $ENV_NAME ($DOMAIN)"
 cd "$DIR"

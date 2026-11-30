@@ -83,13 +83,13 @@ ISPConfig → Sites → le site → onglet **Options** → champ **Apache Direct
 
 ISPConfig → Sites → **Command Line → SSH/SFTP-User** → Add :
 
-| Champ              | Valeur                                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------------------- |
-| Site               | `recette.kinpay.cd` (puis `admin.kinpay.cd`)                                                         |
-| Username           | `deploy_recette` (puis `deploy_admin`) — ISPConfig peut ajouter un préfixe                           |
-| Password           | mot de passe long et aléatoire (la clé SSH est utilisée à la place)                                  |
-| Chroot Shell       | **None** (le déploiement a besoin de Node, npm et PM2)                                               |
-| SSH-RSA Public Key | clé publique de l'environnement (`~/.ssh/kinpay_recette_deploy.pub`, puis `kinpay_admin_deploy.pub`) |
+| Champ              | Valeur                                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Site               | `recette.kinpay.cd` (puis `admin.kinpay.cd`)                                                                                        |
+| Username           | `deploy_recette` (puis `deploy_admin`) — nom réel sur le système : `client_kinpaydeploy_recette` (puis `client_kinpaydeploy_admin`) |
+| Password           | mot de passe long et aléatoire (la clé SSH est utilisée à la place)                                                                 |
+| Chroot Shell       | **None** (le déploiement a besoin de Node, npm et PM2)                                                                              |
+| SSH-RSA Public Key | clé publique de l'environnement (`~/.ssh/kinpay_recette_deploy.pub`, puis `kinpay_admin_deploy.pub`)                                |
 
 ## 7. GitHub (dans chacun des deux dépôts)
 
@@ -103,7 +103,7 @@ Secrets de chaque environnement :
 | Secret            | Recette                                   | Production                              |
 | ----------------- | ----------------------------------------- | --------------------------------------- |
 | `SSH_HOST`        | `213.156.134.135`                         | `213.156.134.135`                       |
-| `SSH_USER`        | utilisateur SSH du site recette (étape 6) | utilisateur SSH du site admin (étape 6) |
+| `SSH_USER`        | `client_kinpaydeploy_recette`             | `client_kinpaydeploy_admin`             |
 | `SSH_PRIVATE_KEY` | contenu de `~/.ssh/kinpay_recette_deploy` | contenu de `~/.ssh/kinpay_admin_deploy` |
 | `SSH_KNOWN_HOSTS` | sortie de `ssh-keyscan 213.156.134.135`   | idem                                    |
 
@@ -141,7 +141,7 @@ Variable facultative `SSH_PORT` si SSH n'écoute pas sur le port 22.
 
 ```bash
 su -s /bin/bash web10                                     # devenir l'utilisateur du site de production
-export PM2_HOME=/var/www/admin.kinpay.cd/.pm2
+export PM2_HOME=/var/www/admin.kinpay.cd/private/.pm2
 pm2 status                                                # état de l'API
 pm2 logs kinpay-api-prod --lines 100                      # journaux
 ls -1t /var/www/admin.kinpay.cd/private/api/releases      # versions disponibles
