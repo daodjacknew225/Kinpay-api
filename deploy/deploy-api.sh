@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# Déploiement d'une version de l'API sur le VPS. Lancé par GitHub Actions, en SSH, avec l'utilisateur « kinpay ».
+# Déploiement d'une version de l'API sur le VPS. Lancé par GitHub Actions, en SSH,
+# avec l'utilisateur SSH du site ISPConfig de l'environnement.
 #   deploy-api.sh <recette|prod> <identifiant-de-version>
-# La version a déjà été copiée dans /srv/kinpay/api/<env>/releases/<identifiant>.
+# La version a déjà été copiée dans /var/www/<domaine>/private/api/releases/<identifiant>.
 set -euo pipefail
 
 ENV_NAME="${1:?environnement attendu : recette ou prod}"
 RELEASE="${2:?identifiant de version attendu}"
 case "$ENV_NAME" in
-  recette) PORT=3001 ;;
-  prod) PORT=3000 ;;
+  recette) DOMAIN="recette.kinpay.cd"; PORT=3101 ;;
+  prod) DOMAIN="admin.kinpay.cd"; PORT=3100 ;;
   *) echo "Environnement inconnu : $ENV_NAME" >&2; exit 1 ;;
 esac
 
-BASE="/srv/kinpay/api/$ENV_NAME"
+SITE="$(readlink -f "/var/www/$DOMAIN")"
+BASE="$SITE/private/api"
 DIR="$BASE/releases/$RELEASE"
 APP="kinpay-api-$ENV_NAME"
 PREVIOUS="$(readlink -f "$BASE/current" 2>/dev/null || true)"
+# Même PM2 que le service systemd pm2-<utilisateur> créé par setup-site.sh
+export PM2_HOME="$SITE/.pm2"
 
-echo "▶ Déploiement de $RELEASE sur $ENV_NAME"
+echo "▶ Déploiement de $RELEASE sur $ENV_NAME ($DOMAIN)"
 cd "$DIR"
 
 echo "▶ Dépendances de production"

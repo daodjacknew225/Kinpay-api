@@ -1,20 +1,21 @@
 /**
- * Configuration PM2 des deux environnements de l'API sur le VPS (docs/DECISIONS.md, D14-D15).
- * Les secrets ne sont pas ici : chaque processus lit /srv/kinpay/api/<env>/shared/.env.
+ * Configuration PM2 de l'API sur le VPS (docs/DECISIONS.md, D14-D15).
+ * Chaque environnement est un site ISPConfig et tourne sous l'utilisateur de ce site, avec son propre PM2.
+ * Les secrets ne sont pas ici : chaque processus lit <site>/private/api/shared/.env.
  */
 const ENVIRONMENTS = {
-  recette: { port: 3001, appEnv: 'recette' },
-  prod: { port: 3000, appEnv: 'production' },
+  recette: { domain: 'recette.kinpay.cd', port: 3101, appEnv: 'recette' },
+  prod: { domain: 'admin.kinpay.cd', port: 3100, appEnv: 'production' },
 };
 
 module.exports = {
-  apps: Object.entries(ENVIRONMENTS).map(([name, { port, appEnv }]) => {
-    const base = `/srv/kinpay/api/${name}`;
+  apps: Object.entries(ENVIRONMENTS).map(([name, { domain, port, appEnv }]) => {
+    const base = `/var/www/${domain}/private/api`;
     return {
       name: `kinpay-api-${name}`,
       cwd: `${base}/current`,
       script: 'dist/server.js',
-      // Les variables déjà définies ci-dessous (env) ne sont pas écrasées par le fichier .env.
+      // Les variables définies ci-dessous (env) ne sont pas écrasées par le fichier .env.
       node_args: `--env-file=${base}/shared/.env`,
       env: { NODE_ENV: 'production', APP_ENV: appEnv, API_PORT: String(port) },
       exec_mode: 'fork',

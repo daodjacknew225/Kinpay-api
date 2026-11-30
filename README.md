@@ -1,6 +1,6 @@
 # KinPay — API (console d'administration, phase 1)
 
-API du portefeuille mobile congolais KinPay (CDF et USD) : Node.js 20, Express 5, Prisma, **MySQL 8.4**.
+API du portefeuille mobile congolais KinPay (CDF et USD) : Node.js 20, Express 5, Prisma, **MariaDB 11.8** (compatible MySQL).
 Le front Angular est dans un dépôt séparé : [Kinpay-front](https://github.com/daodjacknew225/Kinpay-front).
 
 - Cahier des charges : [docs/SPECS.md](docs/SPECS.md)
@@ -10,12 +10,12 @@ Le front Angular est dans un dépôt séparé : [Kinpay-front](https://github.co
 
 ## Démarrer en local
 
-Prérequis : Node.js ≥ 20.19, Docker Desktop (uniquement pour MySQL et Mailpit en local).
+Prérequis : Node.js ≥ 20.19, Docker Desktop (uniquement pour MariaDB et Mailpit en local).
 
 ```bash
 cp .env.example .env      # puis remplacer chaque « change-me »
 npm install
-docker compose up -d      # MySQL 8.4 (port 3306) + Mailpit (http://localhost:8025)
+docker compose up -d      # MariaDB 11.8 (port 3306) + Mailpit (http://localhost:8025)
 npm run db:migrate        # crée les tables, les triggers d'audit et les contraintes
 npm run db:seed           # rôles, permissions, devises, modules, Super Admin initial
 npm run seed:demo         # facultatif, jamais en production : un administrateur par rôle
@@ -31,7 +31,7 @@ Première connexion avec `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` : le changem
 | ------------------------ | ------------------------------------------------------------------------ |
 | `npm run dev`            | API avec rechargement à chaud                                            |
 | `npm run lint`           | Types TypeScript, ESLint, Prettier                                       |
-| `npm test`               | Tests Jest + Supertest sur la base `kinpay_test` (MySQL doit tourner)    |
+| `npm test`               | Tests Jest + Supertest sur la base `kinpay_test` (MariaDB doit tourner)  |
 | `npm run build`          | Compilation dans `dist/`                                                 |
 | `npm run db:migrate`     | Applique les migrations                                                  |
 | `npm run db:migrate:dev` | Crée une nouvelle migration après modification de `prisma/schema.prisma` |
@@ -45,11 +45,11 @@ Toutes sont décrites dans [.env.example](.env.example) ; aucun secret n'est dan
 
 | Variable                                                                | Rôle                                                        |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `DATABASE_URL`, `DATABASE_URL_TEST`                                     | Base MySQL de l'environnement et base des tests             |
-| `MYSQL_*`                                                               | Conteneur MySQL local (docker-compose.yml)                  |
+| `DATABASE_URL`, `DATABASE_URL_TEST`                                     | Base MariaDB de l'environnement et base des tests           |
+| `MYSQL_*`                                                               | Conteneur MariaDB local (docker-compose.yml)                |
 | `WEB_ORIGIN`                                                            | Origine du front (CORS, liens des e-mails)                  |
 | `JWT_ACCESS_SECRET`, `JWT_ACCESS_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS` | Sessions (15 min / 7 jours)                                 |
-| `COOKIE_SECURE`, `AUTH_RATE_LIMIT_MAX`, `TRUST_PROXY`                   | Cookies, limitation de débit, proxy nginx                   |
+| `COOKIE_SECURE`, `AUTH_RATE_LIMIT_MAX`, `TRUST_PROXY`                   | Cookies, limitation de débit, proxy Apache                  |
 | `KYC_ENCRYPTION_KEY`                                                    | Clé AES-256-GCM des numéros de pièce                        |
 | `STORAGE_DIR`, `FILE_URL_SECRET`, `FILE_URL_TTL_SECONDS`                | Dossier privé des documents KYC et liens signés (5 min)     |
 | `SMTP_*`                                                                | E-mails : Mailpit en local, Resend en recette et production |
@@ -58,7 +58,7 @@ Toutes sont décrites dans [.env.example](.env.example) ; aucun secret n'est dan
 ## Structure
 
 ```
-prisma/        schéma MySQL, migrations (+ triggers d'audit, contraintes CHECK), seeds
+prisma/        schéma MariaDB/MySQL, migrations (+ triggers d'audit, contraintes CHECK), seeds
 src/
   config/      variables d'environnement validées par Zod
   domain/      énumérations, permissions, erreurs, formatage, schémas Zod
@@ -66,15 +66,15 @@ src/
   middlewares/ authenticate, requirePermission, CSRF, limitation de débit, erreurs
   modules/     auth, roles, admins, audit, files, public — routes → contrôleurs → services → dépôts
 test/          Jest + Supertest
-deploy/        installation du VPS, configuration PM2 et nginx, script de déploiement
+deploy/        préparation d'un site ISPConfig, configuration PM2, script de déploiement
 .github/       CI/CD (GitHub Actions)
 ```
 
 ## Branches et environnements
 
-| Branche   | Environnement                       | Déploiement                    |
-| --------- | ----------------------------------- | ------------------------------ |
-| `develop` | Recette — https://recette-kinpay.cd | automatique après lint + tests |
-| `main`    | Production — https://prod-kinpay.cd | après approbation dans GitHub  |
+| Branche   | Environnement                        | Déploiement                    |
+| --------- | ------------------------------------ | ------------------------------ |
+| `develop` | Recette — https://recette.kinpay.cd  | automatique après lint + tests |
+| `main`    | Production — https://admin.kinpay.cd | après approbation dans GitHub  |
 
 Chaque pull request lance le lint et les tests. Détails : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).

@@ -1,4 +1,4 @@
-// KinPay — schéma de données MySQL 8.4 (phase 1 : console d'administration)
+// KinPay — schéma de données MariaDB 11.8 / MySQL (phase 1 : console d'administration)
 // Voir docs/SPECS.md §3 et docs/DECISIONS.md (D7, D9, D13).
 // Montants en Decimal(18,2), dates en UTC (affichées en heure de Kinshasa).
 

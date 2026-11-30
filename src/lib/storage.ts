@@ -8,7 +8,7 @@ import { safeEqual } from './crypto';
 
 /**
  * Stockage privé des documents KYC sur le disque du serveur (docs/DECISIONS.md, D17).
- * - Le dossier STORAGE_DIR est hors de la racine web : nginx ne le sert jamais.
+ * - Le dossier STORAGE_DIR est hors de la racine web : Apache ne le sert jamais.
  * - L'API délivre des liens signés (HMAC-SHA256) valables FILE_URL_TTL_SECONDS (5 min par défaut).
  */
 
@@ -41,7 +41,7 @@ function signature(key: string, expires: number): string {
     .digest('base64url');
 }
 
-/** Lien de lecture signé, relatif à l'origine du front (nginx relaie /api vers l'API). */
+/** Lien de lecture signé, relatif à l'origine du front (Apache relaie /api vers l’API). */
 export function signedFileUrl(key: string, now = Date.now()): { url: string; expiresIn: number } {
   storagePath(key); // valide la clé
   const expiresIn = env().FILE_URL_TTL_SECONDS;

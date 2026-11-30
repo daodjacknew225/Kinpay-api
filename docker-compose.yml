@@ -1,13 +1,11 @@
 # Environnement de DÉVELOPPEMENT LOCAL uniquement (le VPS n'utilise pas Docker).
-# docker compose up -d  →  MySQL 8.4 + Mailpit
+# docker compose up -d  →  MariaDB 11.8 (même moteur que le VPS) + Mailpit
 name: kinpay-dev
 
 services:
-  mysql:
-    image: mysql:8.4
+  mariadb:
+    image: mariadb:11.8
     restart: unless-stopped
-    # Nécessaire pour que les migrations créent les triggers du journal d'audit (binlog actif par défaut)
-    command: ['--log-bin-trust-function-creators=1']
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-kinpay}
@@ -17,10 +15,10 @@ services:
     ports:
       - '${MYSQL_PORT:-3306}:3306'
     volumes:
-      - mysql-data:/var/lib/mysql
+      - mariadb-data:/var/lib/mysql
       - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
       interval: 5s
       timeout: 5s
       retries: 30
@@ -34,4 +32,4 @@ services:
       - '${MAILPIT_SMTP_PORT:-1025}:1025'
 
 volumes:
-  mysql-data:
+  mariadb-data:

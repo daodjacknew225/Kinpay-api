@@ -22,17 +22,17 @@ jobs:
     name: Lint et tests
     runs-on: ubuntu-latest
     services:
-      mysql:
-        image: mysql:8.4
+      mariadb:
+        image: mariadb:11.8
         env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: kinpay_test
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: kinpay_test
         ports: ['3306:3306']
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=5s --health-timeout=5s --health-retries=30
     env:
-      # Valeurs de test uniquement (aucun secret réel) ; root peut créer les triggers malgré le binlog.
+      # Valeurs de test uniquement (aucun secret réel), même moteur que le VPS : MariaDB 11.8.
       DATABASE_URL_TEST: mysql://root:root@127.0.0.1:3306/kinpay_test
       DATABASE_URL: mysql://root:root@127.0.0.1:3306/kinpay_test
       WEB_ORIGIN: http://localhost:4200
@@ -52,7 +52,7 @@ jobs:
       - run: npx prisma generate
       - name: Lint (types, ESLint, Prettier)
         run: npm run lint
-      - name: Tests (Jest + Supertest sur MySQL)
+      - name: Tests (Jest + Supertest sur MariaDB)
         run: npm test
       - name: Build
         run: npm run build
@@ -77,12 +77,13 @@ jobs:
     # L'environnement « production » doit exiger une approbation (Settings → Environments → Required reviewers).
     environment:
       name: ${{ github.ref_name == 'main' && 'production' || 'recette' }}
-      url: ${{ github.ref_name == 'main' && 'https://prod-kinpay.cd' || 'https://recette-kinpay.cd' }}
+      url: ${{ github.ref_name == 'main' && 'https://admin.kinpay.cd' || 'https://recette.kinpay.cd' }}
     concurrency:
       group: deploy-api-${{ github.ref_name }}
       cancel-in-progress: false
     env:
       TARGET: ${{ github.ref_name == 'main' && 'prod' || 'recette' }}
+      DOMAIN: ${{ github.ref_name == 'main' && 'admin.kinpay.cd' || 'recette.kinpay.cd' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -100,8 +101,8 @@ jobs:
           echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
           SSH="ssh -i ~/.ssh/id_deploy -p ${{ vars.SSH_PORT || 22 }}"
           rsync -az --delete -e "$SSH" release/ \
-            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/srv/kinpay/api/$TARGET/releases/$RELEASE/"
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/var/www/$DOMAIN/private/api/releases/$RELEASE/"
       - name: Installation, migrations et redémarrage
         run: |
           ssh -i ~/.ssh/id_deploy -p ${{ vars.SSH_PORT || 22 }} "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
-            "bash /srv/kinpay/api/$TARGET/releases/$RELEASE/deploy/deploy-api.sh $TARGET $RELEASE"
+            "bash /var/www/$DOMAIN/private/api/releases/$RELEASE/deploy/deploy-api.sh $TARGET $RELEASE"

@@ -3,7 +3,7 @@
 Ce fichier consigne les arbitrages pris en complément de `docs/SPECS.md` et des maquettes `design/*.dc.html`.
 En cas de contradiction, **ce fichier prévaut**, puis `SPECS.md`, puis les maquettes.
 
-Validé le 28/11/2026, révisé le 30/11/2026 (D12 à D18 : deux dépôts, MySQL, hébergement VPS, CI/CD).
+Validé le 28/11/2026, révisé le 30/11/2026 (D12 à D18 : deux dépôts, MariaDB, hébergement sur le VPS ISPConfig, CI/CD).
 
 ---
 
@@ -100,52 +100,58 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 ## D12 — Deux projets séparés (remplace D1)
 
 - Deux dépôts GitHub indépendants :
-  - **API** : `https://github.com/daodjacknew225/Kinpay-api` (Node 20, Express, Prisma, MySQL) ;
+  - **API** : `https://github.com/daodjacknew225/Kinpay-api` (Node 20, Express, Prisma, MariaDB) ;
   - **Front** : `https://github.com/daodjacknew225/Kinpay-front` (Angular 21, sans SSR), qui conserve l'historique git de `KinPay-Front`.
 - Plus de monorepo ni de paquet partagé :
   - le contrat entre les deux projets est `docs/openapi.yaml` (dépôt API) ; le front génère ses types TypeScript depuis ce fichier (`npm run api:types`) ;
   - les énumérations et libellés français affichés à l'écran sont dans le front (`src/app/domain`) ; la validation (Zod) et les règles métier dans l'API (`src/domain`).
 - `docs/SPECS.md` et ce fichier sont dans le dépôt API ; les maquettes `design/` dans le dépôt front.
 
-## D13 — Base de données MySQL (remplace PostgreSQL 16 de SPECS.md)
+## D13 — Base de données MariaDB (remplace PostgreSQL 16 de SPECS.md)
 
-- **MySQL 8.4 LTS**, toujours avec Prisma. Identifiants en `CHAR(36)` (UUID), montants en `DECIMAL(18,2)`, dates en `DATETIME(3)` UTC.
-- Journal d'audit append-only : deux triggers MySQL (`BEFORE UPDATE`, `BEFORE DELETE`) refusent toute modification (`SIGNAL SQLSTATE '45000'`). Le serveur MySQL doit avoir `log_bin_trust_function_creators = 1` pour que la migration puisse créer les triggers.
-- Contraintes `CHECK` conservées (MySQL ≥ 8.0.16). L'unicité de la devise par défaut (index partiel en PostgreSQL) est garantie par l'API.
-- Bases : `kinpay` et `kinpay_test` (tests automatisés) sur le poste de développement ; `kinpay_recette` et `kinpay_prod` sur le VPS, chacune avec son utilisateur MySQL.
+- **MariaDB 11.8**, déjà installé sur le VPS, utilisé aussi en développement local (Docker) et dans GitHub Actions, pour que les trois environnements soient identiques. Prisma l'utilise avec son pilote MySQL (MariaDB est compatible MySQL).
+- Identifiants en `CHAR(36)` (UUID), montants en `DECIMAL(18,2)`, dates en `DATETIME(3)` UTC.
+- Journal d'audit append-only : deux triggers (`BEFORE UPDATE`, `BEFORE DELETE`) refusent toute modification (`SIGNAL SQLSTATE '45000'`). Le journal binaire étant désactivé sur le VPS, aucun réglage serveur n'est nécessaire.
+- Contraintes `CHECK` conservées. L'unicité de la devise par défaut (index partiel en PostgreSQL) est garantie par l'API.
+- Bases : `kinpay` et `kinpay_test` (tests automatisés) en local ; une base par environnement sur le VPS, créée dans ISPConfig et rattachée au site.
 
 ## D14 — Environnements
 
-|               | Recette                           | Production                                                       |
-| ------------- | --------------------------------- | ---------------------------------------------------------------- |
-| Domaine       | `recette-kinpay.cd`               | `prod-kinpay.cd`                                                 |
-| Branche Git   | `develop`                         | `main`                                                           |
-| Déploiement   | automatique après les tests       | après approbation manuelle (environnement GitHub « production ») |
-| API (PM2)     | `kinpay-api-recette`, port 3001   | `kinpay-api-prod`, port 3000                                     |
-| Base MySQL    | `kinpay_recette`                  | `kinpay_prod`                                                    |
-| Documents KYC | `/var/lib/kinpay/recette/storage` | `/var/lib/kinpay/prod/storage`                                   |
+|                | Recette                                      | Production                                                       |
+| -------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| Adresse        | `https://recette.kinpay.cd`                  | `https://admin.kinpay.cd`                                        |
+| Branche Git    | `develop`                                    | `main`                                                           |
+| Déploiement    | automatique après les tests                  | après approbation manuelle (environnement GitHub « production ») |
+| Site ISPConfig | `web9` (`/var/www/recette.kinpay.cd`)        | `web10` (`/var/www/admin.kinpay.cd`)                             |
+| API (PM2)      | `kinpay-api-recette`, port 3101              | `kinpay-api-prod`, port 3100                                     |
+| Documents KYC  | `/var/www/recette.kinpay.cd/private/storage` | `/var/www/admin.kinpay.cd/private/storage`                       |
 
-- Développement local : Docker uniquement sur le poste du développeur (MySQL + Mailpit).
+- Sous-domaines de `kinpay.cd` (zone DNS gérée dans ISPConfig) ; `kinpay.cd` reste réservé au site public.
+- Développement local : Docker uniquement sur le poste du développeur (MariaDB + Mailpit).
 
-## D15 — Hébergement sur le VPS (Ubuntu, sans Docker)
+## D15 — Hébergement sur le VPS existant (Debian 13, ISPConfig, sans Docker)
 
-- nginx sert le front (fichiers statiques) et relaie `/api` vers l'API de l'environnement ; HTTPS par Let's Encrypt (certbot).
-- API lancée par PM2 ; secrets dans `/srv/kinpay/api/<env>/shared/.env` (jamais dans les dépôts).
-- Chaque déploiement crée un dossier `releases/<date>-<commit>` et bascule le lien `current` ; les 5 dernières versions sont gardées pour revenir en arrière.
-- GitHub Actions : lint + tests à chaque pull request et à chaque push ; déploiement par SSH (rsync) : `develop` → recette, `main` → production.
+- Le VPS héberge déjà d'autres sites, un serveur mail et un DNS, gérés par **ISPConfig** : KinPay s'y intègre sans rien modifier d'autre (pas de nginx, pas de pare-feu, pas de nouveau service système hors PM2).
+- Chaque environnement est **un site ISPConfig** (SSL Let's Encrypt, PHP désactivé), avec son utilisateur Unix, comme les autres projets du serveur :
+  - `web/` : le front Angular, servi par Apache ;
+  - `private/api/` : versions de l'API (`releases/`, lien `current`) et `shared/.env` (secrets, jamais dans les dépôts) ;
+  - `private/storage/` : documents KYC, jamais servis par Apache.
+- Apache relaie `/api` vers l'API (directives ajoutées dans ISPConfig → Options → Apache Directives).
+- L'API tourne sous l'utilisateur du site avec son propre PM2, relancé au démarrage par le service `pm2-<utilisateur>`.
+- GitHub Actions déploie par SSH avec un utilisateur SSH ISPConfig par site (une clé de déploiement par environnement) ; les 5 dernières versions sont conservées pour revenir en arrière.
 
 ## D16 — E-mails par Resend (complète D5)
 
 - Recette et production envoient par **Resend**, via son serveur SMTP (`smtp.resend.com`, port 465, utilisateur `resend`, mot de passe = clé API Resend). Le code d'envoi ne dépend donc pas du fournisseur.
-- Les domaines expéditeurs (`recette-kinpay.cd`, `prod-kinpay.cd`) doivent être vérifiés dans Resend.
+- Domaine d'envoi `kinpay.cd`, vérifié dans Resend (enregistrements DNS ajoutés dans la zone ISPConfig) ; adresse `no-reply@kinpay.cd`.
 - Développement local : Mailpit.
 
 ## D17 — Stockage des documents KYC (remplace MinIO / S3 de SPECS.md)
 
-- Les fichiers sont dans un **dossier privé du VPS**, hors de la racine web, lisible uniquement par l'utilisateur système de l'API.
-- Ils ne sont jamais servis directement par nginx : l'API délivre un **lien signé (HMAC-SHA256) valable 5 minutes**, vérifié à chaque lecture (`GET /api/files/...`).
+- Les fichiers sont dans le **dossier privé du site** (`private/storage`), hors de la racine web, lisible uniquement par l'utilisateur du site.
+- Ils ne sont jamais servis directement par Apache : l'API délivre un **lien signé (HMAC-SHA256) valable 5 minutes**, vérifié à chaque lecture (`GET /api/files/...`).
 - Variables : `STORAGE_DIR`, `FILE_URL_SECRET`, `FILE_URL_TTL_SECONDS`.
-- Sauvegarde : le dossier de stockage doit être sauvegardé avec la base MySQL.
+- Sauvegarde : le dossier du site est inclus dans les sauvegardes ISPConfig, avec la base de données.
 
 ## D18 — Nommage
 
