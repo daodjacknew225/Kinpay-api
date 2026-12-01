@@ -116,9 +116,9 @@ describe('Journal append-only', () => {
     const log = await db.auditLog.findFirstOrThrow();
 
     await expect(
-      db.$executeRaw`UPDATE AuditLog SET detail = 'falsifié' WHERE id = ${log.id}`,
+      db.$executeRaw`UPDATE journal_audit SET detail = 'falsifié' WHERE id = ${log.id}`,
     ).rejects.toThrow(/ni modifié ni supprimé/);
-    await expect(db.$executeRaw`DELETE FROM AuditLog WHERE id = ${log.id}`).rejects.toThrow(
+    await expect(db.$executeRaw`DELETE FROM journal_audit WHERE id = ${log.id}`).rejects.toThrow(
       /ni modifié ni supprimé/,
     );
     await expect(db.auditLog.deleteMany({})).rejects.toThrow();

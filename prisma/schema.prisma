@@ -1,5 +1,6 @@
 // KinPay — schéma de données MariaDB 11.8 / MySQL (phase 1 : console d'administration)
-// Voir docs/SPECS.md §3 et docs/DECISIONS.md (D7, D9, D13).
+// Voir docs/SPECS.md §3 et docs/DECISIONS.md (D7, D9, D13, D20).
+// Noms en base (tables, colonnes) en français via @@map / @map ; noms dans le code en anglais.
 // Montants en Decimal(18,2), dates en UTC (affichées en heure de Kinshasa).
 
 generator client {
@@ -126,21 +127,21 @@ enum AdminTokenType {
 
 model Admin {
   id                 String      @id @default(uuid()) @db.Char(36)
-  firstName          String
-  lastName           String
+  firstName          String      @map("prenom")
+  lastName           String      @map("nom")
   /// Stocké en minuscules
   email              String      @unique @db.VarChar(254)
   /// Null tant que l'invitation n'est pas acceptée
-  passwordHash       String?     @db.VarChar(255)
-  roleId             String      @db.Char(36)
-  status             AdminStatus @default(INVITED)
-  mustChangePassword Boolean     @default(false)
-  failedLoginCount   Int         @default(0)
-  lockedUntil        DateTime?
-  lastLoginAt        DateTime?
-  lastActiveAt       DateTime?
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  passwordHash       String?     @map("mot_de_passe_hash") @db.VarChar(255)
+  roleId             String      @map("role_id") @db.Char(36)
+  status             AdminStatus @default(INVITED) @map("statut")
+  mustChangePassword Boolean     @default(false) @map("doit_changer_mot_de_passe")
+  failedLoginCount   Int         @default(0) @map("echecs_connexion")
+  lockedUntil        DateTime?   @map("bloque_jusqu_au")
+  lastLoginAt        DateTime?   @map("derniere_connexion_le")
+  lastActiveAt       DateTime?   @map("derniere_activite_le")
+  createdAt          DateTime    @default(now()) @map("cree_le")
+  updatedAt          DateTime    @updatedAt @map("modifie_le")
 
   role          Role            @relation(fields: [roleId], references: [id])
   refreshTokens RefreshToken[]
@@ -150,74 +151,81 @@ model Admin {
   kycReviews    KycSubmission[]
 
   @@index([roleId])
+  @@map("administrateurs")
 }
 
 model Role {
   id          String   @id @default(uuid()) @db.Char(36)
   /// "SUPER_ADMIN" pour le rôle système Super Admin
-  key         String?  @unique
-  name        String   @unique
+  key         String?  @unique @map("cle")
+  name        String   @unique @map("nom")
   description String?  @db.VarChar(200)
-  isSystem    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  isSystem    Boolean  @default(false) @map("systeme")
+  createdAt   DateTime @default(now()) @map("cree_le")
 
   admins      Admin[]
   permissions RolePermission[]
+
+  @@map("roles")
 }
 
 model Permission {
   id     String           @id @default(uuid()) @db.Char(36)
-  screen Screen
+  screen Screen           @map("ecran")
   action PermissionAction
 
   roles RolePermission[]
 
   @@unique([screen, action])
+  @@map("permissions")
 }
 
 model RolePermission {
-  roleId       String @db.Char(36)
-  permissionId String @db.Char(36)
+  roleId       String @map("role_id") @db.Char(36)
+  permissionId String @map("permission_id") @db.Char(36)
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@id([roleId, permissionId])
+  @@map("roles_permissions")
 }
 
 model RefreshToken {
   id        String    @id @default(uuid()) @db.Char(36)
-  adminId   String    @db.Char(36)
+  adminId   String    @map("administrateur_id") @db.Char(36)
   /// SHA-256 du jeton ; le jeton en clair n'est jamais stocké
-  hash      String    @unique @db.Char(64)
+  hash      String    @unique @map("empreinte") @db.Char(64)
   /// Rotation : la réutilisation d'un jeton révoque toute la famille
-  familyId  String    @db.Char(36)
-  expiresAt DateTime
-  revokedAt DateTime?
+  familyId  String    @map("famille_id") @db.Char(36)
+  expiresAt DateTime  @map("expire_le")
+  revokedAt DateTime? @map("revoque_le")
   ip        String?   @db.VarChar(45)
-  userAgent String?   @db.VarChar(500)
-  createdAt DateTime  @default(now())
+  userAgent String?   @map("navigateur") @db.VarChar(500)
+  createdAt DateTime  @default(now()) @map("cree_le")
 
   admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
 
   @@index([adminId])
   @@index([familyId])
+  @@map("jetons_rafraichissement")
 }
 
 /// Liens d'invitation (48 h) et de réinitialisation de mot de passe, à usage unique
 model AdminToken {
   id          String         @id @default(uuid()) @db.Char(36)
-  adminId     String         @db.Char(36)
+  adminId     String         @map("administrateur_id") @db.Char(36)
   type        AdminTokenType
-  hash        String         @unique @db.Char(64)
-  expiresAt   DateTime
-  usedAt      DateTime?
-  createdById String?        @db.Char(36)
-  createdAt   DateTime       @default(now())
+  hash        String         @unique @map("empreinte") @db.Char(64)
+  expiresAt   DateTime       @map("expire_le")
+  usedAt      DateTime?      @map("utilise_le")
+  createdById String?        @map("cree_par_id") @db.Char(36)
+  createdAt   DateTime       @default(now()) @map("cree_le")
 
   admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
 
   @@index([adminId, type])
+  @@map("jetons_administrateur")
 }
 
 // ─── Comptes clients / agents / marchands ─────────────────────
@@ -225,30 +233,30 @@ model AdminToken {
 model Account {
   id               String        @id @default(uuid()) @db.Char(36)
   type             AccountType
-  lastName         String?
-  firstName        String?
+  lastName         String?       @map("nom")
+  firstName        String?       @map("prenom")
   /// Raison sociale (marchands)
-  businessName     String?
+  businessName     String?       @map("raison_sociale")
   /// Format E.164 (+243…)
-  phone            String        @unique @db.VarChar(20)
+  phone            String        @unique @map("telephone") @db.VarChar(20)
   email            String?       @db.VarChar(254)
-  birthDate        DateTime?     @db.Date
-  address          String?       @db.VarChar(255)
+  birthDate        DateTime?     @map("date_naissance") @db.Date
+  address          String?       @map("adresse") @db.VarChar(255)
   commune          String?
-  city             String?
-  status           AccountStatus @default(ACTIVE)
-  blockReason      String?       @db.Text
-  blockedAt        DateTime?
+  city             String?       @map("ville")
+  status           AccountStatus @default(ACTIVE) @map("statut")
+  blockReason      String?       @map("motif_blocage") @db.Text
+  blockedAt        DateTime?     @map("bloque_le")
   /// 0 à 2 (contrainte CHECK en SQL)
-  kycLevel         Int           @default(0)
+  kycLevel         Int           @default(0) @map("niveau_kyc")
   /// Défini par l'application mobile (phase 2)
-  pinHash          String?       @db.VarChar(255)
-  pinResetRequired Boolean       @default(false)
+  pinHash          String?       @map("pin_hash") @db.VarChar(255)
+  pinResetRequired Boolean       @default(false) @map("reinitialisation_pin_requise")
   /// Null = compte créé depuis l'application mobile
-  createdById      String?       @db.Char(36)
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  lastLoginAt      DateTime?
+  createdById      String?       @map("cree_par_id") @db.Char(36)
+  createdAt        DateTime      @default(now()) @map("cree_le")
+  updatedAt        DateTime      @updatedAt @map("modifie_le")
+  lastLoginAt      DateTime?     @map("derniere_connexion_le")
 
   kycSubmissions KycSubmission[]
   notes          InternalNote[]
@@ -256,25 +264,26 @@ model Account {
   @@index([type, status])
   @@index([type, kycLevel])
   @@index([type, createdAt])
+  @@map("comptes")
 }
 
 model KycSubmission {
   id                String     @id @default(uuid()) @db.Char(36)
-  accountId         String     @db.Char(36)
-  profile           KycProfile
-  requestedLevel    Int
-  status            KycStatus  @default(PENDING)
-  idType            IdType
+  accountId         String     @map("compte_id") @db.Char(36)
+  profile           KycProfile @map("profil")
+  requestedLevel    Int        @map("niveau_demande")
+  status            KycStatus  @default(PENDING) @map("statut")
+  idType            IdType     @map("type_piece")
   /// AES-256-GCM, format « iv.tag.chiffré » en base64
-  idNumberEncrypted String     @db.VarChar(255)
-  idLast4           String     @db.VarChar(4)
+  idNumberEncrypted String     @map("numero_piece_chiffre") @db.VarChar(255)
+  idLast4           String     @map("numero_piece_fin") @db.VarChar(4)
   /// { photosReadable, nameMatches, idValid, selfieMatches }
-  checklist         Json
-  reason            KycReason?
-  reviewedById      String?    @db.Char(36)
-  reviewedAt        DateTime?
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
+  checklist         Json       @map("points_controle")
+  reason            KycReason? @map("motif")
+  reviewedById      String?    @map("examine_par_id") @db.Char(36)
+  reviewedAt        DateTime?  @map("examine_le")
+  createdAt         DateTime   @default(now()) @map("cree_le")
+  updatedAt         DateTime   @updatedAt @map("modifie_le")
 
   account    Account       @relation(fields: [accountId], references: [id])
   reviewedBy Admin?        @relation(fields: [reviewedById], references: [id])
@@ -282,64 +291,70 @@ model KycSubmission {
 
   @@index([status, createdAt])
   @@index([accountId])
+  @@map("dossiers_kyc")
 }
 
 model KycDocument {
   id           String          @id @default(uuid()) @db.Char(36)
-  submissionId String          @db.Char(36)
-  kind         KycDocumentKind
+  submissionId String          @map("dossier_id") @db.Char(36)
+  kind         KycDocumentKind @map("nature")
   /// Clé dans le bucket privé ; accès par URL signée de 5 minutes
-  storageKey   String          @unique @db.VarChar(255)
-  mimeType     String
-  size         Int
-  createdAt    DateTime        @default(now())
+  storageKey   String          @unique @map("cle_stockage") @db.VarChar(255)
+  mimeType     String          @map("type_mime")
+  size         Int             @map("taille")
+  createdAt    DateTime        @default(now()) @map("cree_le")
 
   submission KycSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@index([submissionId])
+  @@map("documents_kyc")
 }
 
 /// Plafonds par niveau et par devise ; null = « [À DÉFINIR] »
 model KycLevelLimit {
-  level          Int
-  currency       String   @db.Char(3)
-  perTransaction Decimal? @db.Decimal(18, 2)
-  perDay         Decimal? @db.Decimal(18, 2)
-  maxBalance     Decimal? @db.Decimal(18, 2)
-  updatedById    String?  @db.Char(36)
-  updatedAt      DateTime @default(now()) @updatedAt
+  level          Int      @map("niveau")
+  currency       String   @map("devise") @db.Char(3)
+  perTransaction Decimal? @map("par_transaction") @db.Decimal(18, 2)
+  perDay         Decimal? @map("par_jour") @db.Decimal(18, 2)
+  maxBalance     Decimal? @map("solde_maximum") @db.Decimal(18, 2)
+  updatedById    String?  @map("modifie_par_id") @db.Char(36)
+  updatedAt      DateTime @default(now()) @updatedAt @map("modifie_le")
 
   currencyRef Currency @relation(fields: [currency], references: [code])
 
   @@id([level, currency])
+  @@map("plafonds_kyc")
 }
 
 // ─── Paramètres ───────────────────────────────────────────────
 
 model Currency {
   code      String  @id @db.Char(3)
-  name      String
-  symbol    String
-  /// Une seule devise par défaut (garanti par l'API : MySQL n'a pas d'index partiel)
-  isDefault Boolean @default(false)
-  isActive  Boolean @default(true)
+  name      String  @map("nom")
+  symbol    String  @map("symbole")
+  /// Une seule devise par défaut (garanti par l'API : MariaDB n'a pas d'index partiel)
+  isDefault Boolean @default(false) @map("par_defaut")
+  isActive  Boolean @default(true) @map("active")
 
   limits KycLevelLimit[]
   fees   Fee[]
+
+  @@map("devises")
 }
 
 /// Historique : une ligne par changement, jamais modifiée
 model ExchangeRate {
   id          String     @id @default(uuid()) @db.Char(36)
-  base        String     @db.Char(3)
-  quote       String     @db.Char(3)
-  buy         Decimal    @db.Decimal(18, 6)
-  sell        Decimal    @db.Decimal(18, 6)
+  base        String     @map("devise_base") @db.Char(3)
+  quote       String     @map("devise_cotee") @db.Char(3)
+  buy         Decimal    @map("achat") @db.Decimal(18, 6)
+  sell        Decimal    @map("vente") @db.Decimal(18, 6)
   source      RateSource @default(MANUAL)
-  createdById String?    @db.Char(36)
-  createdAt   DateTime   @default(now())
+  createdById String?    @map("cree_par_id") @db.Char(36)
+  createdAt   DateTime   @default(now()) @map("cree_le")
 
   @@index([base, quote, createdAt(sort: Desc)])
+  @@map("taux_change")
 }
 
 /// Historique : chaque enregistrement ajoute une version ;
@@ -347,65 +362,69 @@ model ExchangeRate {
 model Fee {
   id          String       @id @default(uuid()) @db.Char(36)
   operation   FeeOperation
-  currency    String       @db.Char(3)
-  fixed       Decimal?     @db.Decimal(18, 2)
-  percent     Decimal?     @db.Decimal(5, 2)
-  min         Decimal?     @db.Decimal(18, 2)
-  max         Decimal?     @db.Decimal(18, 2)
-  payer       FeePayer
-  updatedById String?      @db.Char(36)
-  updatedAt   DateTime     @default(now())
+  currency    String       @map("devise") @db.Char(3)
+  fixed       Decimal?     @map("fixe") @db.Decimal(18, 2)
+  percent     Decimal?     @map("pourcentage") @db.Decimal(5, 2)
+  min         Decimal?     @map("minimum") @db.Decimal(18, 2)
+  max         Decimal?     @map("maximum") @db.Decimal(18, 2)
+  payer       FeePayer     @map("paye_par")
+  updatedById String?      @map("modifie_par_id") @db.Char(36)
+  updatedAt   DateTime     @default(now()) @map("modifie_le")
 
   currencyRef Currency @relation(fields: [currency], references: [code])
 
   @@index([operation, currency, updatedAt(sort: Desc)])
+  @@map("frais")
 }
 
 model Module {
-  key         String   @id
-  name        String
+  key         String   @id @map("cle")
+  name        String   @map("nom")
   phase       Int
-  enabled     Boolean  @default(false)
-  updatedById String?  @db.Char(36)
-  updatedAt   DateTime @default(now()) @updatedAt
+  enabled     Boolean  @default(false) @map("actif")
+  updatedById String?  @map("modifie_par_id") @db.Char(36)
+  updatedAt   DateTime @default(now()) @updatedAt @map("modifie_le")
+
+  @@map("modules")
 }
 
 model InternalNote {
   id        String   @id @default(uuid()) @db.Char(36)
-  accountId String   @db.Char(36)
-  authorId  String   @db.Char(36)
-  body      String   @db.Text
-  createdAt DateTime @default(now())
+  accountId String   @map("compte_id") @db.Char(36)
+  authorId  String   @map("auteur_id") @db.Char(36)
+  body      String   @map("contenu") @db.Text
+  createdAt DateTime @default(now()) @map("cree_le")
 
   account Account @relation(fields: [accountId], references: [id])
   author  Admin   @relation(fields: [authorId], references: [id])
 
   @@index([accountId, createdAt])
+  @@map("notes_internes")
 }
 
 // ─── Journal d'audit ──────────────────────────────────────────
 // Append-only : aucun endpoint de modification ou suppression,
-// et deux triggers MySQL refusent UPDATE et DELETE (voir migration).
+// et deux triggers MariaDB refusent UPDATE et DELETE (voir migrations).
 
 model AuditLog {
   id          String    @id @default(uuid()) @db.Char(36)
   /// Null = auteur inconnu (échec de connexion) ou application mobile
-  adminId     String?   @db.Char(36)
+  adminId     String?   @map("administrateur_id") @db.Char(36)
   type        AuditType
   /// Code stable, ex. KYC_APPROVED (voir packages/shared/src/audit-actions.ts)
   action      String
-  targetType  String?
-  targetId    String?
+  targetType  String?   @map("cible_type")
+  targetId    String?   @map("cible_id")
   /// Instantané affiché dans la colonne « Cible »
-  targetLabel String?   @db.VarChar(255)
+  targetLabel String?   @map("cible_libelle") @db.VarChar(255)
   /// Résumé lisible affiché dans la colonne « Détail »
   detail      String?   @db.Text
-  before      Json?
-  after       Json?
+  before      Json?     @map("avant")
+  after       Json?     @map("apres")
   /// Stockée complète, masquée au dernier octet à l'affichage et à l'export
   ip          String?   @db.VarChar(45)
-  userAgent   String?   @db.VarChar(500)
-  createdAt   DateTime  @default(now())
+  userAgent   String?   @map("navigateur") @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("cree_le")
 
   admin Admin? @relation(fields: [adminId], references: [id])
 
@@ -413,12 +432,15 @@ model AuditLog {
   @@index([adminId, createdAt])
   @@index([type, createdAt])
   @@index([targetType, targetId, createdAt])
+  @@map("journal_audit")
 }
 
 /// Textes du site public fournis par KinPay ; vide = affiché entre crochets
 model SiteSetting {
-  key         String   @id
-  value       String?  @db.Text
-  updatedById String?  @db.Char(36)
-  updatedAt   DateTime @default(now()) @updatedAt
+  key         String   @id @map("cle")
+  value       String?  @map("valeur") @db.Text
+  updatedById String?  @map("modifie_par_id") @db.Char(36)
+  updatedAt   DateTime @default(now()) @updatedAt @map("modifie_le")
+
+  @@map("parametres_site")
 }

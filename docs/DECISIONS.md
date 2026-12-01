@@ -162,3 +162,10 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - À la demande du porteur du projet (01/12/2026), le minimum passe de 12 à **4 caractères** ; au moins une lettre et un chiffre restent obligatoires.
 - Risque accepté : un mot de passe court se devine plus facilement (le blocage après 5 essais ne protège pas en cas de fuite des empreintes). Les recommandations usuelles (ANSSI, OWASP) sont d'au moins 8 caractères, 12 pour un compte administrateur.
 - La valeur est une seule constante (`PASSWORD_MIN_LENGTH`, dans `src/domain/password-policy.ts` de l'API et `src/app/domain/password-policy.ts` du front) : à relever avant la mise en production si la politique change.
+
+## D20 — Noms en français dans la base de données
+
+- À la demande du porteur du projet (01/12/2026), toutes les **tables et colonnes** portent des noms français en `snake_case` (ex. `administrateurs.prenom`, `journal_audit.cree_le`), lisibles directement dans phpMyAdmin.
+- Le code garde ses noms anglais (modèles Prisma, API, front) : la correspondance est faite dans `prisma/schema.prisma` par `@@map` (tables) et `@map` (colonnes). Les valeurs codées (`ACTIVE`, `PENDING`, `CLIENT`…) restent des codes en majuscules.
+- Les tables existantes ont été renommées par la migration `20261201120000_noms_francais` (RENAME TABLE / RENAME COLUMN, sans perte de données) ; triggers du journal d'audit recréés (`journal_audit_sans_modification`, `journal_audit_sans_suppression`).
+- Règle pour les prochaines tables : nom de table au pluriel en français, colonnes en français, `<entite>_id` pour les clés étrangères, `cree_le` / `modifie_le` pour les dates.
