@@ -114,10 +114,11 @@ ProxyPass /api/ http://127.0.0.1:$PORT/api/ retry=0 timeout=60
 ProxyPassReverse /api/ http://127.0.0.1:$PORT/api/
 RequestHeader set X-Forwarded-Proto "https"
 
-<Directory $SITE/web>
+# Routage côté client : les URL de l'application renvoient index.html
+FallbackResource /index.html
+# Chemin tel que déclaré par ISPConfig (lien /var/www/<domaine>), pas le chemin réel
+<Directory /var/www/$DOMAIN/web>
   Options -Indexes
-  # Routage côté client : les URL de l'application renvoient index.html
-  FallbackResource /index.html
 </Directory>
 
 Header always set X-Content-Type-Options "nosniff"
