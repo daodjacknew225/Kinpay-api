@@ -169,3 +169,14 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Le code garde ses noms anglais (modèles Prisma, API, front) : la correspondance est faite dans `prisma/schema.prisma` par `@@map` (tables) et `@map` (colonnes). Les valeurs codées (`ACTIVE`, `PENDING`, `CLIENT`…) restent des codes en majuscules.
 - Les tables existantes ont été renommées par la migration `20261201120000_noms_francais` (RENAME TABLE / RENAME COLUMN, sans perte de données) ; triggers du journal d'audit recréés (`journal_audit_sans_modification`, `journal_audit_sans_suppression`).
 - Règle pour les prochaines tables : nom de table au pluriel en français, colonnes en français, `<entite>_id` pour les clés étrangères, `cree_le` / `modifie_le` pour les dates.
+
+## D21 — Gestion des comptes administrateur
+
+- À la demande du porteur du projet (01/12/2026), page dédiée **`/admin/administrateurs`** (menu *Administration*), écran `ADMINS` de la matrice D3. Pas de maquette : présentation reprise du tableau de `Comptes.dc.html`.
+- Liste de tous les administrateurs avec recherche (prénom, nom, e-mail) et filtres rôle / statut ; blocage en cours et validité du lien d'invitation affichés.
+- Fenêtre « Gérer » — avec `Administrateurs : modifier` : modifier prénom, nom et rôle ; renvoyer l'invitation (nouveau lien de 48 h, l'ancien est invalidé) ; débloquer (blocage de 30 min après 5 essais) ; envoyer un lien de réinitialisation du mot de passe (1 h, sessions ouvertes fermées, jamais pour soi-même) ; désactiver / réactiver.
+- **Suppression** : uniquement l'annulation d'une invitation jamais acceptée (aucun mot de passe choisi), avec `Administrateurs : supprimer`. Un administrateur qui s'est déjà connecté n'est jamais supprimé, seulement désactivé (traçabilité du journal d'audit).
+- Réactiver un compte dont l'invitation n'a jamais été acceptée le remet au statut « Invitation envoyée » (il faut renvoyer l'invitation).
+- Règles inchangées : pas de modification de son propre rôle ni de sa propre désactivation ; un Super Admin n'est modifiable que par un Super Admin ; il reste toujours un Super Admin actif.
+- `GET /admin/roles` est aussi lisible avec `Administrateurs : voir` (filtre et choix du rôle sur la page Administrateurs) ; la modification des rôles exige toujours `Rôles et permissions : modifier`.
+- Chaque action est journalisée : `ADMIN_UPDATED`, `ADMIN_INVITE_RESENT`, `ADMIN_INVITE_CANCELLED`, `ADMIN_UNLOCKED`, `ADMIN_PASSWORD_RESET_SENT` (en plus des actions existantes).

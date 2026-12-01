@@ -57,6 +57,12 @@ export interface AdminDto {
   lastLoginAt: string | null;
   lastActiveAt: string | null;
   createdAt: string;
+  /** Fin du blocage après 5 essais incorrects ; null si le compte n'est pas bloqué. */
+  lockedUntil: string | null;
+  /** Expiration du dernier lien d'invitation valable (statut INVITED) ; null sinon. */
+  invitationExpiresAt: string | null;
+  /** Vrai tant que l'invitation n'a pas été acceptée : l'administrateur peut être supprimé. */
+  canDelete: boolean;
 }
 
 export interface AuditLogDto {

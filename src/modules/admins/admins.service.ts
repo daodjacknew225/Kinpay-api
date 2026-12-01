@@ -2,17 +2,19 @@ import { SUPER_ADMIN_ROLE_KEY, fullName, shortName } from '../../domain';
 import type { AdminDto, InviteAdminInput, UpdateAdminInput } from '../../domain';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/app-error';
-import { invitationEmail } from '../../lib/mail-templates';
+import { invitationEmail, passwordResetEmail } from '../../lib/mail-templates';
 import { sendMail } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
+import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
 import type { AuthenticatedAdmin } from '../../types/express';
 import { recordAudit } from '../audit/audit.service';
-import { INVITE_TTL_MS, createAdminToken } from '../auth/password.service';
+import { INVITE_TTL_MS, PASSWORD_RESET_TTL_MS, createAdminToken } from '../auth/password.service';
 import * as repo from './admins.repository';
-import type { AdminWithRole } from './admins.repository';
+import type { AdminFilter, AdminWithRole } from './admins.repository';
 
-function toDto(a: AdminWithRole): AdminDto {
+function toDto(a: AdminWithRole, now = new Date()): AdminDto {
+  const invite = a.status === 'INVITED' ? a.tokens[0] : undefined;
   return {
     id: a.id,
     firstName: a.firstName,
@@ -24,11 +26,34 @@ function toDto(a: AdminWithRole): AdminDto {
     lastLoginAt: a.lastLoginAt?.toISOString() ?? null,
     lastActiveAt: a.lastActiveAt?.toISOString() ?? null,
     createdAt: a.createdAt.toISOString(),
+    lockedUntil: a.lockedUntil && a.lockedUntil > now ? a.lockedUntil.toISOString() : null,
+    invitationExpiresAt: invite?.expiresAt.toISOString() ?? null,
+    canDelete: a.passwordHash === null,
   };
 }
 
-export async function listAdmins(filter: { roleId?: string }): Promise<AdminDto[]> {
-  return (await repo.listAdmins(prisma(), filter)).map(toDto);
+const label = (a: { firstName: string; lastName: string }) => shortName(a.firstName, a.lastName);
+
+/** Un Super Admin n'est modifiable que par un Super Admin (SPECS §5, règle 6). */
+function assertCanManage(target: AdminWithRole, actor: AuthenticatedAdmin): void {
+  if (target.role.key === SUPER_ADMIN_ROLE_KEY && !actor.isSuperAdmin) {
+    throw AppError.forbidden('SUPER_ADMIN_PROTECTED');
+  }
+}
+
+async function findOrFail(tx: Tx, id: string): Promise<AdminWithRole> {
+  const admin = await repo.findAdmin(tx, id);
+  if (!admin) throw AppError.notFound();
+  return admin;
+}
+
+function invitationUrl(token: string): string {
+  return `${env().WEB_ORIGIN}/admin/invitation?token=${encodeURIComponent(token)}`;
+}
+
+export async function listAdmins(filter: AdminFilter): Promise<AdminDto[]> {
+  const now = new Date();
+  return (await repo.listAdmins(prisma(), filter)).map((a) => toDto(a, now));
 }
 
 /**
@@ -51,12 +76,12 @@ export async function inviteAdmin(
 
     const existing = await repo.findAdminByEmail(tx, input.email);
     if (existing && existing.status !== 'INVITED') throw AppError.conflict('EMAIL_ALREADY_USED');
+    if (existing) assertCanManage(existing, actor);
 
     const saved = existing
       ? await tx.admin.update({
           where: { id: existing.id },
           data: { firstName: input.firstName, lastName: input.lastName, roleId: role.id },
-          include: { role: { select: { id: true, name: true, key: true } } },
         })
       : await tx.admin.create({
           data: {
@@ -66,7 +91,6 @@ export async function inviteAdmin(
             roleId: role.id,
             status: 'INVITED',
           },
-          include: { role: { select: { id: true, name: true, key: true } } },
         });
 
     const t = await createAdminToken(tx, saved.id, 'INVITE', INVITE_TTL_MS, actor.id);
@@ -74,30 +98,30 @@ export async function inviteAdmin(
       action: 'ADMIN_INVITED',
       targetType: 'ADMIN',
       targetId: saved.id,
-      targetLabel: shortName(saved.firstName, saved.lastName),
+      targetLabel: label(saved),
       detail: `Rôle : ${role.name}${existing ? ' (invitation renvoyée)' : ''}`,
       after: { email: saved.email, roleId: role.id, status: saved.status },
     });
-    return { admin: saved, token: t, roleName: role.name };
+    return { admin: await findOrFail(tx, saved.id), token: t, roleName: role.name };
   });
 
-  const url = `${env().WEB_ORIGIN}/admin/invitation?token=${encodeURIComponent(token)}`;
   await sendMail(
     invitationEmail({
       to: admin.email,
       firstName: admin.firstName,
       roleName,
       invitedBy: fullName(actor.firstName, actor.lastName),
-      url,
+      url: invitationUrl(token),
     }),
   );
   return toDto(admin);
 }
 
 /**
- * Modifie le statut ou le rôle d'un administrateur.
- * Règles : pas de modification de son propre rôle ; un Super Admin n'est modifiable que par un Super Admin ;
- * il reste toujours au moins un Super Admin actif.
+ * Modifie le prénom, le nom, le rôle ou le statut d'un administrateur.
+ * Règles : pas de modification de son propre rôle ni de sa propre désactivation ;
+ * un Super Admin n'est modifiable que par un Super Admin ; il reste toujours au moins un Super Admin actif.
+ * Réactiver un compte dont l'invitation n'a jamais été acceptée le remet au statut « Invité ».
  */
 export async function updateAdmin(
   id: string,
@@ -106,20 +130,21 @@ export async function updateAdmin(
   ctx: RequestContext,
 ): Promise<AdminDto> {
   return prisma().$transaction(async (tx) => {
-    const target = await repo.findAdmin(tx, id);
-    if (!target) throw AppError.notFound();
+    const target = await findOrFail(tx, id);
 
+    const firstName = input.firstName ?? target.firstName;
+    const lastName = input.lastName ?? target.lastName;
+    const nameChange = firstName !== target.firstName || lastName !== target.lastName;
     const roleChange = input.roleId !== undefined && input.roleId !== target.roleId;
-    const statusChange = input.status !== undefined && input.status !== target.status;
+    const wantsEnable = input.status === 'ACTIVE' && target.status === 'DISABLED';
+    const wantsDisable = input.status === 'DISABLED' && target.status !== 'DISABLED';
 
     if (roleChange && target.id === actor.id) throw AppError.forbidden('SELF_ROLE_CHANGE');
-    if (statusChange && input.status === 'DISABLED' && target.id === actor.id)
-      throw AppError.forbidden('SELF_DISABLE');
-
-    const targetIsSuperAdmin = target.role.key === SUPER_ADMIN_ROLE_KEY;
-    if ((roleChange || statusChange) && targetIsSuperAdmin && !actor.isSuperAdmin) {
-      throw AppError.forbidden('SUPER_ADMIN_PROTECTED');
+    if (wantsDisable && target.id === actor.id) throw AppError.forbidden('SELF_DISABLE');
+    if (input.status === 'ACTIVE' && target.status === 'INVITED') {
+      throw AppError.conflict('INVITED_ADMIN_STATUS');
     }
+    if (nameChange || roleChange || wantsEnable || wantsDisable) assertCanManage(target, actor);
 
     const newRole = roleChange ? await tx.role.findUnique({ where: { id: input.roleId! } }) : null;
     if (roleChange && !newRole)
@@ -129,32 +154,49 @@ export async function updateAdmin(
     if (newRole?.key === SUPER_ADMIN_ROLE_KEY && !actor.isSuperAdmin)
       throw AppError.forbidden('SUPER_ADMIN_PROTECTED');
 
-    if (statusChange && target.status === 'INVITED' && input.status === 'ACTIVE') {
-      throw AppError.conflict('INVITED_ADMIN_STATUS');
-    }
-
     const losesSuperAdmin =
-      targetIsSuperAdmin &&
+      target.role.key === SUPER_ADMIN_ROLE_KEY &&
       target.status === 'ACTIVE' &&
-      ((statusChange && input.status === 'DISABLED') ||
-        (roleChange && newRole?.key !== SUPER_ADMIN_ROLE_KEY));
+      (wantsDisable || (roleChange && newRole?.key !== SUPER_ADMIN_ROLE_KEY));
     if (losesSuperAdmin && (await repo.countActiveSuperAdmins(tx, target.id)) === 0) {
       throw AppError.conflict('LAST_SUPER_ADMIN');
     }
 
-    const updated = await tx.admin.update({
+    // Un compte qui n'a jamais accepté son invitation n'a pas de mot de passe : il redevient « Invité ».
+    const newStatus = wantsDisable
+      ? 'DISABLED'
+      : wantsEnable
+        ? target.passwordHash
+          ? 'ACTIVE'
+          : 'INVITED'
+        : undefined;
+
+    await tx.admin.update({
       where: { id },
       data: {
+        firstName: nameChange ? firstName : undefined,
+        lastName: nameChange ? lastName : undefined,
         roleId: roleChange ? input.roleId : undefined,
-        status: statusChange ? input.status : undefined,
+        status: newStatus,
       },
-      include: { role: { select: { id: true, name: true, key: true } } },
     });
+    const updated = await findOrFail(tx, id);
+    const targetLabel = label(updated);
 
-    const label = shortName(target.firstName, target.lastName);
+    if (nameChange) {
+      await recordAudit(tx, ctx, {
+        action: 'ADMIN_UPDATED',
+        targetType: 'ADMIN',
+        targetId: id,
+        targetLabel,
+        detail: `${fullName(target.firstName, target.lastName)} → ${fullName(firstName, lastName)}`,
+        before: { firstName: target.firstName, lastName: target.lastName },
+        after: { firstName, lastName },
+      });
+    }
 
-    if (statusChange) {
-      if (input.status === 'DISABLED') {
+    if (newStatus) {
+      if (newStatus === 'DISABLED') {
         await tx.refreshToken.updateMany({
           where: { adminId: id, revokedAt: null },
           data: { revokedAt: new Date() },
@@ -165,13 +207,18 @@ export async function updateAdmin(
         });
       }
       await recordAudit(tx, ctx, {
-        action: input.status === 'DISABLED' ? 'ADMIN_DISABLED' : 'ADMIN_ENABLED',
+        action: newStatus === 'DISABLED' ? 'ADMIN_DISABLED' : 'ADMIN_ENABLED',
         targetType: 'ADMIN',
         targetId: id,
-        targetLabel: label,
-        detail: input.status === 'DISABLED' ? 'Sessions ouvertes fermées' : undefined,
+        targetLabel,
+        detail:
+          newStatus === 'DISABLED'
+            ? 'Sessions ouvertes fermées'
+            : newStatus === 'INVITED'
+              ? 'Invitation à renvoyer'
+              : undefined,
         before: { status: target.status },
-        after: { status: updated.status },
+        after: { status: newStatus },
       });
     }
 
@@ -180,7 +227,7 @@ export async function updateAdmin(
         action: 'ADMIN_ROLE_CHANGED',
         targetType: 'ADMIN',
         targetId: id,
-        targetLabel: label,
+        targetLabel,
         detail: `${target.role.name} → ${updated.role.name}`,
         before: { roleId: target.roleId, roleName: target.role.name },
         after: { roleId: updated.roleId, roleName: updated.role.name },
@@ -189,4 +236,132 @@ export async function updateAdmin(
 
     return toDto(updated);
   });
+}
+
+/** Renvoie l'invitation d'un administrateur qui ne l'a pas encore acceptée : nouveau lien de 48 h, l'ancien est invalidé. */
+export async function resendInvite(
+  id: string,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<AdminDto> {
+  const { admin, token } = await prisma().$transaction(async (tx) => {
+    const target = await findOrFail(tx, id);
+    assertCanManage(target, actor);
+    if (target.passwordHash) throw AppError.conflict('INVITATION_NOT_PENDING');
+    if (target.status === 'DISABLED') throw AppError.conflict('INVITATION_DISABLED');
+
+    const t = await createAdminToken(tx, id, 'INVITE', INVITE_TTL_MS, actor.id);
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_INVITE_RESENT',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: `Nouveau lien envoyé à ${target.email} (valable 48 h)`,
+    });
+    return { admin: await findOrFail(tx, id), token: t };
+  });
+
+  await sendMail(
+    invitationEmail({
+      to: admin.email,
+      firstName: admin.firstName,
+      roleName: admin.role.name,
+      invitedBy: fullName(actor.firstName, actor.lastName),
+      url: invitationUrl(token),
+    }),
+  );
+  return toDto(admin);
+}
+
+/**
+ * Annule une invitation jamais acceptée : l'administrateur est supprimé (ses liens aussi, par cascade).
+ * Un administrateur qui a déjà choisi son mot de passe n'est jamais supprimé, seulement désactivé.
+ */
+export async function cancelInvite(
+  id: string,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<void> {
+  await prisma().$transaction(async (tx) => {
+    const target = await findOrFail(tx, id);
+    assertCanManage(target, actor);
+    if (target.passwordHash) throw AppError.conflict('INVITATION_NOT_PENDING');
+
+    await tx.admin.delete({ where: { id } });
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_INVITE_CANCELLED',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: `${target.email} · rôle ${target.role.name}`,
+      before: { email: target.email, roleId: target.roleId, status: target.status },
+    });
+  });
+}
+
+/** Lève le blocage de 30 minutes posé après 5 essais incorrects. */
+export async function unlockAdmin(
+  id: string,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<AdminDto> {
+  return prisma().$transaction(async (tx) => {
+    const target = await findOrFail(tx, id);
+    assertCanManage(target, actor);
+    if (!target.lockedUntil || target.lockedUntil <= new Date()) {
+      throw AppError.conflict('ADMIN_NOT_LOCKED');
+    }
+    await tx.admin.update({ where: { id }, data: { failedLoginCount: 0, lockedUntil: null } });
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_UNLOCKED',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: 'Blocage levé avant son expiration',
+      before: { lockedUntil: target.lockedUntil.toISOString() },
+      after: { lockedUntil: null },
+    });
+    return toDto(await findOrFail(tx, id));
+  });
+}
+
+/**
+ * Envoie à un administrateur actif un lien de réinitialisation du mot de passe (valable 1 h)
+ * et ferme ses sessions ouvertes. Son mot de passe actuel reste valable jusqu'à l'utilisation du lien.
+ */
+export async function sendPasswordReset(
+  id: string,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<AdminDto> {
+  const { admin, token } = await prisma().$transaction(async (tx) => {
+    const target = await findOrFail(tx, id);
+    if (target.id === actor.id) throw AppError.forbidden('SELF_PASSWORD_RESET');
+    assertCanManage(target, actor);
+    if (target.status !== 'ACTIVE') throw AppError.conflict('ADMIN_NOT_ACTIVE');
+
+    const t = await createAdminToken(tx, id, 'PASSWORD_RESET', PASSWORD_RESET_TTL_MS, actor.id);
+    await tx.refreshToken.updateMany({
+      where: { adminId: id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_PASSWORD_RESET_SENT',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: `Lien envoyé à ${target.email} (valable 1 h) · sessions ouvertes fermées`,
+    });
+    return { admin: target, token: t };
+  });
+
+  await sendMail(
+    passwordResetEmail({
+      to: admin.email,
+      firstName: admin.firstName,
+      url: `${env().WEB_ORIGIN}/admin/reinitialiser?token=${encodeURIComponent(token)}`,
+      requestedBy: fullName(actor.firstName, actor.lastName),
+    }),
+  );
+  return toDto(admin);
 }

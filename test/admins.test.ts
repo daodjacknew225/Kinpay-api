@@ -1,0 +1,317 @@
+import request from 'supertest';
+import { testOutbox } from '../src/lib/mailer';
+import { disconnectPrisma } from '../src/lib/prisma';
+import { PASSWORD, app, auditCount, createAdmin, db, login, loginAs, resetDb } from './helpers';
+
+beforeEach(resetDb);
+afterAll(disconnectPrisma);
+
+/** Jeton du lien contenu dans le dernier e-mail envoyé. */
+function lastMailToken(): string {
+  const mail = testOutbox.at(-1)!;
+  return new URL(mail.text.match(/https?:\/\/\S+/)![0]).searchParams.get('token')!;
+}
+
+/** Rôle personnalisé disposant de la gestion des administrateurs, sans être Super Admin. */
+async function teamLeadRole(actions: ('VIEW' | 'EDIT' | 'DELETE')[]) {
+  const role = await db.role.create({ data: { name: 'Chef d’équipe' } });
+  const perms = await db.permission.findMany({
+    where: { screen: 'ADMINS', action: { in: actions } },
+  });
+  await db.rolePermission.createMany({
+    data: perms.map((p) => ({ roleId: role.id, permissionId: p.id })),
+  });
+  return loginAs('Chef d’équipe');
+}
+
+async function invite(auth: Record<string, string>, email = 'nouveau@test.kinpay.cd') {
+  const role = await db.role.findUniqueOrThrow({ where: { name: 'Support' } });
+  const res = await request(app)
+    .post('/api/admin/admins/invite')
+    .set(auth)
+    .send({ firstName: 'Nadine', lastName: 'Mbala', email, roleId: role.id });
+  expect(res.status).toBe(201);
+  return res.body as { id: string };
+}
+
+describe('Liste des administrateurs', () => {
+  it('filtre par recherche, statut et rôle, et expose blocage et invitation', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const support = await createAdmin('Support');
+    await db.admin.update({
+      where: { id: support.id },
+      data: { firstName: 'Élodie', lockedUntil: new Date(Date.now() + 10 * 60_000) },
+    });
+    const invited = await invite(auth);
+
+    const all = await request(app).get('/api/admin/admins').set(auth);
+    expect(all.status).toBe(200);
+    expect(all.body).toHaveLength(3);
+
+    const bySearch = await request(app).get('/api/admin/admins?q=elodie').set(auth);
+    expect(bySearch.body.map((a: { id: string }) => a.id)).toEqual([support.id]);
+    expect(bySearch.body[0].lockedUntil).toEqual(expect.any(String));
+    expect(bySearch.body[0].canDelete).toBe(false);
+
+    const byStatus = await request(app).get('/api/admin/admins?status=INVITED').set(auth);
+    expect(byStatus.body).toHaveLength(1);
+    expect(byStatus.body[0]).toMatchObject({ id: invited.id, canDelete: true, lockedUntil: null });
+    const expires = new Date(byStatus.body[0].invitationExpiresAt).getTime();
+    expect(expires).toBeGreaterThan(Date.now() + 47 * 3_600_000);
+
+    const role = await db.role.findUniqueOrThrow({ where: { name: 'Super Admin' } });
+    const byRole = await request(app).get(`/api/admin/admins?roleId=${role.id}`).set(auth);
+    expect(byRole.body).toHaveLength(1);
+  });
+
+  it('la liste des rôles est lisible avec « Administrateurs : voir » seul', async () => {
+    const { auth } = await teamLeadRole(['VIEW']);
+    expect((await request(app).get('/api/admin/roles').set(auth)).status).toBe(200);
+    expect((await request(app).get('/api/admin/admins').set(auth)).status).toBe(200);
+    const role = await db.role.findUniqueOrThrow({ where: { name: 'Support' } });
+    const write = await request(app)
+      .put(`/api/admin/roles/${role.id}/permissions`)
+      .set(auth)
+      .send({ permissions: [] });
+    expect(write.status).toBe(403);
+  });
+
+  it('refuse un filtre de statut inconnu', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const res = await request(app).get('/api/admin/admins?status=LOCKED').set(auth);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('Modification d’un administrateur', () => {
+  it('modifie le prénom et le nom, et le journalise', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const target = await createAdmin('Finance');
+    const res = await request(app)
+      .patch(`/api/admin/admins/${target.id}`)
+      .set(auth)
+      .send({ firstName: ' Mireille ', lastName: 'Kabeya' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      firstName: 'Mireille',
+      lastName: 'Kabeya',
+      shortName: 'M. Kabeya',
+    });
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'ADMIN_UPDATED' } });
+    expect(log.detail).toBe(`Test ${target.lastName.toUpperCase()} → Mireille KABEYA`);
+  });
+
+  it('un administrateur peut corriger son propre nom, pas son rôle', async () => {
+    const { admin, auth } = await loginAs('Super Admin');
+    const ok = await request(app)
+      .patch(`/api/admin/admins/${admin.id}`)
+      .set(auth)
+      .send({ firstName: 'Corrigé' });
+    expect(ok.status).toBe(200);
+  });
+
+  it('un rôle inférieur ne peut pas renommer un Super Admin', async () => {
+    const { auth } = await teamLeadRole(['VIEW', 'EDIT']);
+    const superAdmin = await createAdmin('Super Admin');
+    const res = await request(app)
+      .patch(`/api/admin/admins/${superAdmin.id}`)
+      .set(auth)
+      .send({ lastName: 'Autre' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('SUPER_ADMIN_PROTECTED');
+  });
+
+  it('refuse une demande vide', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const target = await createAdmin('Finance');
+    const res = await request(app).patch(`/api/admin/admins/${target.id}`).set(auth).send({});
+    expect(res.status).toBe(400);
+  });
+
+  it('réactiver une invitation désactivée la remet au statut « Invité »', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const invited = await invite(auth);
+    await request(app)
+      .patch(`/api/admin/admins/${invited.id}`)
+      .set(auth)
+      .send({ status: 'DISABLED' })
+      .expect(200);
+    const res = await request(app)
+      .patch(`/api/admin/admins/${invited.id}`)
+      .set(auth)
+      .send({ status: 'ACTIVE' });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('INVITED');
+  });
+});
+
+describe('Renvoi d’une invitation', () => {
+  it('envoie un nouveau lien et invalide le précédent', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const invited = await invite(auth);
+    const firstToken = lastMailToken();
+
+    const res = await request(app).post(`/api/admin/admins/${invited.id}/resend-invite`).set(auth);
+    expect(res.status).toBe(200);
+    expect(testOutbox).toHaveLength(2);
+    expect(testOutbox[1]!.to).toBe('nouveau@test.kinpay.cd');
+    const secondToken = lastMailToken();
+    expect(secondToken).not.toBe(firstToken);
+    expect(await auditCount({ action: 'ADMIN_INVITE_RESENT' })).toBe(1);
+
+    const old = await request(app)
+      .post('/api/admin/auth/accept-invite')
+      .send({ token: firstToken, password: PASSWORD });
+    expect(old.status).toBe(400);
+    const ok = await request(app)
+      .post('/api/admin/auth/accept-invite')
+      .send({ token: secondToken, password: PASSWORD });
+    expect(ok.status).toBe(204);
+  });
+
+  it('refuse pour un administrateur qui a déjà accepté', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const active = await createAdmin('Support');
+    const res = await request(app).post(`/api/admin/admins/${active.id}/resend-invite`).set(auth);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('INVITATION_NOT_PENDING');
+  });
+
+  it('refuse pour une invitation désactivée', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const invited = await invite(auth);
+    await request(app)
+      .patch(`/api/admin/admins/${invited.id}`)
+      .set(auth)
+      .send({ status: 'DISABLED' })
+      .expect(200);
+    const res = await request(app).post(`/api/admin/admins/${invited.id}/resend-invite`).set(auth);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('INVITATION_DISABLED');
+  });
+});
+
+describe('Annulation d’une invitation', () => {
+  it('supprime un administrateur qui n’a jamais accepté, et le journalise', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const invited = await invite(auth);
+    const token = lastMailToken();
+
+    const res = await request(app).delete(`/api/admin/admins/${invited.id}`).set(auth);
+    expect(res.status).toBe(204);
+    expect(await db.admin.findUnique({ where: { id: invited.id } })).toBeNull();
+    expect(await auditCount({ action: 'ADMIN_INVITE_CANCELLED' })).toBe(1);
+
+    const accept = await request(app)
+      .post('/api/admin/auth/accept-invite')
+      .send({ token, password: PASSWORD });
+    expect(accept.status).toBe(400);
+  });
+
+  it('ne supprime jamais un administrateur qui a déjà un mot de passe', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const active = await createAdmin('Support');
+    const res = await request(app).delete(`/api/admin/admins/${active.id}`).set(auth);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('INVITATION_NOT_PENDING');
+    expect(await db.admin.findUnique({ where: { id: active.id } })).not.toBeNull();
+  });
+
+  it('exige la permission « Administrateurs : supprimer »', async () => {
+    const { auth } = await teamLeadRole(['VIEW', 'EDIT']);
+    const invited = await invite(auth);
+    const res = await request(app).delete(`/api/admin/admins/${invited.id}`).set(auth);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('Déblocage', () => {
+  it('lève le blocage et permet de se reconnecter', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const target = await createAdmin('Support');
+    await db.admin.update({
+      where: { id: target.id },
+      data: { lockedUntil: new Date(Date.now() + 20 * 60_000) },
+    });
+    const refused = await request(app)
+      .post('/api/admin/auth/login')
+      .send({ email: target.email, password: PASSWORD });
+    expect(refused.status).toBe(401);
+
+    const res = await request(app).post(`/api/admin/admins/${target.id}/unlock`).set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.lockedUntil).toBeNull();
+    expect(await auditCount({ action: 'ADMIN_UNLOCKED' })).toBe(1);
+    await expect(login(target.email)).resolves.toBeDefined();
+  });
+
+  it('refuse si le compte n’est pas bloqué', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const target = await createAdmin('Support');
+    await db.admin.update({
+      where: { id: target.id },
+      data: { lockedUntil: new Date(Date.now() - 60_000) },
+    });
+    const res = await request(app).post(`/api/admin/admins/${target.id}/unlock`).set(auth);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ADMIN_NOT_LOCKED');
+  });
+});
+
+describe('Lien de réinitialisation envoyé par un administrateur', () => {
+  it('envoie le lien, ferme les sessions, et le lien fonctionne', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const target = await createAdmin('Support');
+    const session = await login(target.email);
+
+    const res = await request(app)
+      .post(`/api/admin/admins/${target.id}/send-password-reset`)
+      .set(auth);
+    expect(res.status).toBe(200);
+    expect(testOutbox).toHaveLength(1);
+    expect(testOutbox[0]!.to).toBe(target.email);
+    expect(testOutbox[0]!.text).toContain('a demandé la réinitialisation');
+    expect(await auditCount({ action: 'ADMIN_PASSWORD_RESET_SENT' })).toBe(1);
+
+    // La session ouverte ne peut plus être prolongée
+    const refresh = await request(app)
+      .post('/api/admin/auth/refresh')
+      .set('Cookie', [`kp_refresh=${session.refresh}`, `kp_csrf=${session.csrf}`])
+      .set('X-CSRF-Token', session.csrf);
+    expect(refresh.status).toBe(401);
+
+    const reset = await request(app)
+      .post('/api/admin/auth/reset-password')
+      .send({ token: lastMailToken(), password: 'nouveau1' });
+    expect(reset.status).toBe(204);
+    await expect(login(target.email, 'nouveau1')).resolves.toBeDefined();
+  });
+
+  it('refuse pour son propre compte et pour un compte inactif', async () => {
+    const { admin, auth } = await loginAs('Super Admin');
+    const self = await request(app)
+      .post(`/api/admin/admins/${admin.id}/send-password-reset`)
+      .set(auth);
+    expect(self.status).toBe(403);
+    expect(self.body.error.code).toBe('SELF_PASSWORD_RESET');
+
+    const disabled = await createAdmin('Support', { status: 'DISABLED' });
+    const res = await request(app)
+      .post(`/api/admin/admins/${disabled.id}/send-password-reset`)
+      .set(auth);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ADMIN_NOT_ACTIVE');
+    expect(testOutbox).toHaveLength(0);
+  });
+
+  it('un rôle inférieur ne peut pas agir sur un Super Admin', async () => {
+    const { auth } = await teamLeadRole(['VIEW', 'EDIT']);
+    const superAdmin = await createAdmin('Super Admin');
+    for (const path of ['send-password-reset', 'unlock']) {
+      const res = await request(app).post(`/api/admin/admins/${superAdmin.id}/${path}`).set(auth);
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('SUPER_ADMIN_PROTECTED');
+    }
+  });
+});

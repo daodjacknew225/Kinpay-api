@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from './middlewares/authenticate';
-import { requirePermission } from './middlewares/require-permission';
+import { requireAnyPermission, requirePermission } from './middlewares/require-permission';
 import * as admins from './modules/admins/admins.controller';
 import * as audit from './modules/audit/audit.controller';
 import * as authController from './modules/auth/auth.controller';
@@ -27,13 +27,22 @@ export function apiRoutes(): Router {
   const admin = Router();
   admin.use(authenticate());
 
-  admin.get('/roles', requirePermission('ROLES', 'VIEW'), roles.list);
+  // Aussi lisible avec « Administrateurs : voir » : la page Administrateurs filtre et attribue les rôles (D21).
+  admin.get('/roles', requireAnyPermission(['ROLES', 'VIEW'], ['ADMINS', 'VIEW']), roles.list);
   admin.post('/roles', requirePermission('ROLES', 'EDIT'), roles.create);
   admin.put('/roles/:id/permissions', requirePermission('ROLES', 'EDIT'), roles.updatePermissions);
 
   admin.get('/admins', requirePermission('ADMINS', 'VIEW'), admins.list);
   admin.post('/admins/invite', requirePermission('ADMINS', 'EDIT'), admins.invite);
   admin.patch('/admins/:id', requirePermission('ADMINS', 'EDIT'), admins.update);
+  admin.delete('/admins/:id', requirePermission('ADMINS', 'DELETE'), admins.cancelInvite);
+  admin.post('/admins/:id/resend-invite', requirePermission('ADMINS', 'EDIT'), admins.resendInvite);
+  admin.post('/admins/:id/unlock', requirePermission('ADMINS', 'EDIT'), admins.unlock);
+  admin.post(
+    '/admins/:id/send-password-reset',
+    requirePermission('ADMINS', 'EDIT'),
+    admins.sendPasswordReset,
+  );
 
   admin.get('/audit', requirePermission('AUDIT', 'VIEW'), audit.list);
   admin.get('/audit/export.csv', requirePermission('AUDIT', 'VIEW'), audit.exportCsv);

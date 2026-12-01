@@ -23,6 +23,11 @@ export const AUDIT_ACTIONS = {
   ADMIN_ROLE_CHANGED: { type: 'ROLES', label: "Rôle d'un administrateur modifié" },
   ADMIN_DISABLED: { type: 'ROLES', label: 'Administrateur désactivé' },
   ADMIN_ENABLED: { type: 'ROLES', label: 'Administrateur réactivé' },
+  ADMIN_UPDATED: { type: 'ROLES', label: "Identité d'un administrateur modifiée" },
+  ADMIN_INVITE_RESENT: { type: 'ROLES', label: 'Invitation renvoyée' },
+  ADMIN_INVITE_CANCELLED: { type: 'ROLES', label: 'Invitation annulée' },
+  ADMIN_UNLOCKED: { type: 'ROLES', label: 'Administrateur débloqué' },
+  ADMIN_PASSWORD_RESET_SENT: { type: 'ROLES', label: 'Lien de réinitialisation envoyé' },
 
   // Comptes (sprint 2)
   ACCOUNT_CREATED: { type: 'ACCOUNT', label: 'Compte créé' },

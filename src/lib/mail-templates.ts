@@ -65,26 +65,34 @@ export function passwordResetEmail(params: {
   to: string;
   firstName: string;
   url: string;
+  /** Nom de l'administrateur qui a envoyé le lien depuis la console (sinon : « mot de passe oublié »). */
+  requestedBy?: string;
 }): MailMessage {
-  const { firstName, url } = params;
+  const { firstName, url, requestedBy } = params;
   const subject = 'Réinitialisation de votre mot de passe KinPay';
+  const intro = requestedBy
+    ? `${requestedBy} a demandé la réinitialisation du mot de passe de votre compte administrateur KinPay. Vos sessions ouvertes ont été fermées.`
+    : 'Une demande de réinitialisation du mot de passe de votre compte administrateur KinPay a été reçue.';
+  const outro = requestedBy
+    ? 'Votre mot de passe actuel reste valable tant que vous n’en avez pas choisi un nouveau.'
+    : "Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : votre mot de passe actuel reste valable.";
   const text = [
     `Bonjour ${firstName},`,
     '',
-    'Une demande de réinitialisation du mot de passe de votre compte administrateur KinPay a été reçue.',
+    intro,
     'Pour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 heure, utilisable une seule fois) :',
     url,
     '',
-    "Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : votre mot de passe actuel reste valable.",
+    outro,
     '',
     "L'équipe KinPay",
   ].join('\n');
   const html = layout(
     'Réinitialiser votre mot de passe',
     `<p style="margin:0 0 12px;line-height:1.6">Bonjour ${escapeHtml(firstName)},</p>
-     <p style="margin:0 0 12px;line-height:1.6">Une demande de réinitialisation du mot de passe de votre compte administrateur KinPay a été reçue.</p>
+     <p style="margin:0 0 12px;line-height:1.6">${escapeHtml(intro)}</p>
      ${button(url, 'Choisir un nouveau mot de passe')}
-     <p style="margin:0;font-size:13px;color:#5B6474;line-height:1.6">Ce lien est valable 1 heure et ne peut être utilisé qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : votre mot de passe actuel reste valable.</p>`,
+     <p style="margin:0;font-size:13px;color:#5B6474;line-height:1.6">Ce lien est valable 1 heure et ne peut être utilisé qu'une seule fois. ${escapeHtml(outro)}</p>`,
   );
   return { to: params.to, subject, text, html };
 }

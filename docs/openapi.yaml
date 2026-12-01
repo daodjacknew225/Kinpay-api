@@ -188,7 +188,7 @@ paths:
       tags:
         - Rôles
       summary: Liste des rôles avec leur nombre d'administrateurs et leurs permissions
-      x-permission: ROLES:VIEW
+      x-permission: ROLES:VIEW ou ADMINS:VIEW
       responses:
         '200':
           description: Rôles
@@ -258,6 +258,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/AdminStatus'
+        - in: query
+          name: q
+          description: Recherche sur le prénom, le nom ou l'e-mail
+          schema:
+            type: string
+            maxLength: 100
       responses:
         '200':
           description: Administrateurs
@@ -292,10 +302,10 @@ paths:
     patch:
       tags:
         - Administrateurs
-      summary: Modifie le statut ou le rôle d'un administrateur
+      summary: Modifie le prénom, le nom, le rôle ou le statut d'un administrateur
       description: >
         Interdit de modifier son propre rôle ou de se désactiver. Un Super Admin n'est modifiable que par un
-        Super Admin.
+        Super Admin. Réactiver un compte dont l'invitation n'a jamais été acceptée le remet au statut INVITED.
       x-permission: ADMINS:EDIT
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -308,6 +318,81 @@ paths:
       responses:
         '200':
           description: Administrateur mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Administrateurs
+      summary: Annule une invitation jamais acceptée (supprime l'administrateur)
+      description: >
+        Possible uniquement si l'administrateur n'a jamais choisi de mot de passe (`canDelete`). Un administrateur
+        qui s'est déjà connecté n'est jamais supprimé : il est désactivé.
+      x-permission: ADMINS:DELETE
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Invitation annulée
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins/{id}/resend-invite:
+    post:
+      tags:
+        - Administrateurs
+      summary: Renvoie l'invitation (nouveau lien de 48 h, l'ancien est invalidé)
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Invitation renvoyée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins/{id}/unlock:
+    post:
+      tags:
+        - Administrateurs
+      summary: Lève le blocage de 30 minutes posé après 5 essais incorrects
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Compte débloqué
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins/{id}/send-password-reset:
+    post:
+      tags:
+        - Administrateurs
+      summary: Envoie un lien de réinitialisation du mot de passe (1 h) et ferme les sessions ouvertes
+      description: Administrateur actif uniquement, et jamais pour son propre compte.
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Lien envoyé
           content:
             application/json:
               schema:
@@ -705,6 +790,19 @@ components:
         createdAt:
           type: string
           format: date-time
+        lockedUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fin du blocage après 5 essais incorrects ; null si le compte n'est pas bloqué
+        invitationExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Expiration du dernier lien d'invitation valable (statut INVITED)
+        canDelete:
+          type: boolean
+          description: Vrai tant que l'invitation n'a pas été acceptée
       required:
         - id
         - firstName
@@ -716,6 +814,9 @@ components:
         - lastLoginAt
         - lastActiveAt
         - createdAt
+        - lockedUntil
+        - invitationExpiresAt
+        - canDelete
     AuditType:
       type: string
       enum:
@@ -879,7 +980,14 @@ components:
           format: uuid
     UpdateAdminInput:
       type: object
+      description: Au moins un champ
       properties:
+        firstName:
+          type: string
+          maxLength: 80
+        lastName:
+          type: string
+          maxLength: 80
         status:
           type: string
           enum:

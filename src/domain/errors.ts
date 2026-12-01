@@ -26,6 +26,12 @@ export const ERROR_MESSAGES = {
   LAST_SUPER_ADMIN: 'Il doit rester au moins un Super Admin actif.',
   SYSTEM_ROLE_LOCKED: 'Les permissions du rôle Super Admin ne peuvent pas être modifiées.',
   INVITED_ADMIN_STATUS: "Un administrateur invité devient actif en acceptant l'invitation.",
+  INVITATION_NOT_PENDING: 'Cet administrateur a déjà accepté son invitation.',
+  INVITATION_DISABLED: "Réactivez d'abord ce compte pour lui renvoyer une invitation.",
+  ADMIN_NOT_ACTIVE: "Cette action n'est possible que pour un administrateur actif.",
+  ADMIN_NOT_LOCKED: "Ce compte n'est pas bloqué.",
+  SELF_PASSWORD_RESET:
+    'Pour votre propre compte, utilisez « Changer mon mot de passe » dans le menu.',
   TOO_MANY_REQUESTS: 'Trop de tentatives. Réessayez dans quelques minutes.',
   INTERNAL_ERROR: 'Une erreur inattendue est survenue. Réessayez plus tard.',
 } as const;
