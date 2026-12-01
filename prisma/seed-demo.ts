@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   const password = process.env['SEED_DEMO_PASSWORD'];
   if (!password || !passwordSchema.safeParse(password).success) {
     throw new Error(
-      'SEED_DEMO_PASSWORD manquant ou trop faible (12 caractères, une lettre, un chiffre).',
+      'SEED_DEMO_PASSWORD manquant ou trop faible (4 caractères, une lettre, un chiffre).',
     );
   }
 

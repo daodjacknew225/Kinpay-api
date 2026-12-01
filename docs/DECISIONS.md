@@ -156,3 +156,9 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 ## D18 — Nommage
 
 - L'environnement de test hébergé s'appelle **recette**, pour ne pas le confondre avec les tests automatisés.
+
+## D19 — Longueur minimale des mots de passe administrateur
+
+- À la demande du porteur du projet (01/12/2026), le minimum passe de 12 à **4 caractères** ; au moins une lettre et un chiffre restent obligatoires.
+- Risque accepté : un mot de passe court se devine plus facilement (le blocage après 5 essais ne protège pas en cas de fuite des empreintes). Les recommandations usuelles (ANSSI, OWASP) sont d'au moins 8 caractères, 12 pour un compte administrateur.
+- La valeur est une seule constante (`PASSWORD_MIN_LENGTH`, dans `src/domain/password-policy.ts` de l'API et `src/app/domain/password-policy.ts` du front) : à relever avant la mise en production si la politique change.

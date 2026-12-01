@@ -517,7 +517,7 @@ components:
                 type: string
     Password:
       type: string
-      minLength: 12
+      minLength: 4
       maxLength: 128
       description: Au moins une lettre et un chiffre.
     TokenPassword:
