@@ -107,6 +107,12 @@ cat <<EOF
   2. Dans ISPConfig → Sites → $DOMAIN → Options → « Apache Directives », coller :
 
 ──────────────── début ────────────────
+# Redirection HTTP → HTTPS (sauf la validation Let's Encrypt, qui passe en HTTP)
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
 # KinPay — relais de l'API (PM2, port $PORT) et application Angular
 ProxyRequests Off
 ProxyPreserveHost On
