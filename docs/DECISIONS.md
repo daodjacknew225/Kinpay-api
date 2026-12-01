@@ -191,3 +191,8 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Une invitation est « non acceptée » tant que l'invité ne s'est jamais connecté : c'est la condition pour l'annuler (D21).
 - L'ancien parcours par lien (`POST /admin/auth/accept-invite`, page `/admin/invitation`) est supprimé.
 - E-mails : Resend en SMTP (`SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_PASSWORD` = clé API Resend, dans le `.env` du serveur uniquement) ; l'expéditeur `no-reply@kinpay.cd` exige que le domaine `kinpay.cd` soit vérifié dans Resend.
+
+## D23 — Nom officiel : KinPay Cash
+
+- Nom officiel de l'application communiqué par le porteur du projet (01/12/2026) : **KINPAY CASH**, écrit **« KinPay Cash »** dans l'interface et les e-mails (logo, titres d'onglet « KinPay Cash Admin · … », textes, e-mails, expéditeur `KinPay Cash <no-reply@kinpay.cd>`).
+- Inchangés : noms de domaine (`kinpay.cd`), noms des dépôts, du code, des bases et des processus (`kinpay-api-*`). Les maquettes `design/*.dc.html` gardent « KinPay » : l'application les reprend avec le nouveau nom.

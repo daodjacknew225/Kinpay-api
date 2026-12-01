@@ -79,7 +79,7 @@ SMTP_HOST=smtp.resend.com
 SMTP_PORT=465
 SMTP_USER=resend
 SMTP_PASSWORD=A_RENSEIGNER
-SMTP_FROM="KinPay <no-reply@kinpay.cd>"
+SMTP_FROM="KinPay Cash <no-reply@kinpay.cd>"
 # Super Admin initial (npm run db:seed) — à renseigner avant le premier seed
 SEED_ADMIN_FIRSTNAME=A_RENSEIGNER
 SEED_ADMIN_LASTNAME=A_RENSEIGNER
