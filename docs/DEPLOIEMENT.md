@@ -116,7 +116,7 @@ Variable facultative `SSH_PORT` si SSH n'écoute pas sur le port 22.
 2. Données de départ de la recette (une seule fois), dans la console du VPS :
 
    ```bash
-   su -s /bin/bash web9 -c 'cd /var/www/recette.kinpay.cd/private/api/current && set -a && . ../shared/.env && set +a && npx tsx prisma/seed.ts'
+   su -s /bin/bash web9 -c 'cd /var/www/recette.kinpay.cd/private/api/current && set -a && . /var/www/recette.kinpay.cd/private/api/shared/.env && set +a && ./node_modules/.bin/tsx prisma/seed.ts'
    ```
 
 3. Ouvrir https://recette.kinpay.cd/admin/connexion.
