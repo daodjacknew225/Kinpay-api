@@ -108,32 +108,6 @@ export async function resetPassword(
   });
 }
 
-export async function acceptInvite(
-  token: string,
-  password: string,
-  ctx: RequestContext,
-): Promise<void> {
-  const passwordHash = await hashPassword(password);
-  await prisma().$transaction(async (tx) => {
-    const record = await consumeAdminToken(tx, token, 'INVITE');
-    if (record.admin.status !== 'INVITED') throw AppError.badRequest('INVALID_TOKEN');
-    await tx.admin.update({
-      where: { id: record.adminId },
-      data: { passwordHash, status: 'ACTIVE', mustChangePassword: false },
-    });
-    await recordAudit(tx, ctx, {
-      adminId: record.adminId,
-      action: 'INVITE_ACCEPTED',
-      targetType: 'ADMIN',
-      targetId: record.adminId,
-      targetLabel: record.admin.email,
-      detail: 'Compte activé',
-      before: { status: 'INVITED' },
-      after: { status: 'ACTIVE' },
-    });
-  });
-}
-
 export async function changePassword(
   adminId: string,
   currentPassword: string,

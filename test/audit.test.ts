@@ -1,7 +1,16 @@
 import request from 'supertest';
 import { testOutbox } from '../src/lib/mailer';
 import { disconnectPrisma } from '../src/lib/prisma';
-import { app, auditCount, createAdmin, db, login, loginAs, resetDb } from './helpers';
+import {
+  app,
+  auditCount,
+  createAdmin,
+  db,
+  lastTemporaryPassword,
+  login,
+  loginAs,
+  resetDb,
+} from './helpers';
 
 beforeEach(resetDb);
 afterAll(disconnectPrisma);
@@ -56,20 +65,21 @@ describe('Chaque mutation crée une ligne dans le journal', () => {
     });
     expect(await auditCount({ action: 'ADMIN_INVITED' })).toBe(1);
 
-    // E-mail d'invitation en français, lien valable 48 h
+    // E-mail d'invitation en français : mot de passe temporaire valable 48 h
     expect(testOutbox).toHaveLength(1);
     expect(testOutbox[0]!.subject).toContain('Invitation');
     expect(testOutbox[0]!.text).toContain('48 heures');
-    const token = new URL(testOutbox[0]!.text.match(/https?:\/\/\S+/)![0]).searchParams.get(
-      'token',
-    )!;
+    expect(testOutbox[0]!.text).toContain('/admin/connexion');
+    const temporary = lastTemporaryPassword();
+    expect(temporary).toMatch(/^(?=.*[a-zA-Z])(?=.*\d)[a-zA-Z\d]{12}$/);
 
-    const accepted = await request(app)
-      .post('/api/admin/auth/accept-invite')
-      .send({ token, password: 'Bienvenue-KinPay-1' });
-    expect(accepted.status).toBe(204);
+    // Première connexion : le compte devient actif, changement de mot de passe exigé
+    const first = await login('r.nsimba@kinpay.cd', temporary);
+    expect(first.body.me.mustChangePassword).toBe(true);
     expect(await auditCount({ action: 'INVITE_ACCEPTED' })).toBe(1);
-    await login('r.nsimba@kinpay.cd', 'Bienvenue-KinPay-1');
+    expect((await db.admin.findUniqueOrThrow({ where: { id: invited.body.id } })).status).toBe(
+      'ACTIVE',
+    );
 
     const disabled = await request(app)
       .patch(`/api/admin/admins/${invited.body.id}`)
@@ -81,22 +91,22 @@ describe('Chaque mutation crée une ligne dans le journal', () => {
     expect(log.after).toEqual({ status: 'DISABLED' });
   });
 
-  it("un lien d'invitation expiré est refusé", async () => {
+  it("un mot de passe d'invitation expiré est refusé", async () => {
     const { auth } = await loginAs('Super Admin');
     const support = await db.role.findUniqueOrThrow({ where: { name: 'Support' } });
     await request(app)
       .post('/api/admin/admins/invite')
       .set(auth)
       .send({ firstName: 'Jo', lastName: 'Mbala', email: 'jo@kinpay.cd', roleId: support.id });
-    const token = new URL(testOutbox[0]!.text.match(/https?:\/\/\S+/)![0]).searchParams.get(
-      'token',
-    )!;
+    const temporary = lastTemporaryPassword();
     await db.adminToken.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
     const res = await request(app)
-      .post('/api/admin/auth/accept-invite')
-      .send({ token, password: 'Bienvenue-KinPay-1' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('INVALID_TOKEN');
+      .post('/api/admin/auth/login')
+      .send({ email: 'jo@kinpay.cd', password: temporary });
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'LOGIN_FAILED' } });
+    expect(log.detail).toBe('Invitation expirée');
   });
 
   it('une mutation refusée (403) ne laisse aucune trace de modification', async () => {

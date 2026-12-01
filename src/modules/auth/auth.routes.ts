@@ -12,7 +12,6 @@ export function authRoutes(): Router {
   router.post('/login', limit.credentials, auth.login);
   router.post('/forgot-password', limit.credentials, auth.forgotPassword);
   router.post('/reset-password', limit.credentials, auth.resetPassword);
-  router.post('/accept-invite', limit.credentials, auth.acceptInvite);
   router.post(
     '/change-password',
     limit.credentials,

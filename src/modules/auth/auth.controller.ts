@@ -1,5 +1,4 @@
 import {
-  acceptInviteSchema,
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -118,12 +117,6 @@ export async function forgotPassword(req: Request, res: Response): Promise<void>
 export async function resetPassword(req: Request, res: Response): Promise<void> {
   const { token, password } = parse(resetPasswordSchema, req.body);
   await passwords.resetPassword(token, password, requestContext(req));
-  res.status(204).end();
-}
-
-export async function acceptInvite(req: Request, res: Response): Promise<void> {
-  const { token, password } = parse(acceptInviteSchema, req.body);
-  await passwords.acceptInvite(token, password, requestContext(req));
   res.status(204).end();
 }
 

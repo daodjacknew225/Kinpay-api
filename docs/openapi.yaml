@@ -132,23 +132,6 @@ paths:
           sessions fermées: null
         '400':
           $ref: '#/components/responses/ValidationError'
-  /admin/auth/accept-invite:
-    post:
-      tags:
-        - Authentification
-      summary: Activation d'un compte invité (lien à usage unique, 48 h)
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenPassword'
-      responses:
-        '204':
-          description: Compte activé
-        '400':
-          $ref: '#/components/responses/ValidationError'
   /admin/auth/change-password:
     post:
       tags:
@@ -281,7 +264,7 @@ paths:
     post:
       tags:
         - Administrateurs
-      summary: Invitation par e-mail (lien à usage unique valable 48 h)
+      summary: Invitation par e-mail (mot de passe temporaire valable 48 h, à changer à la première connexion)
       x-permission: ADMINS:EDIT
       requestBody:
         required: true
@@ -331,7 +314,7 @@ paths:
         - Administrateurs
       summary: Annule une invitation jamais acceptée (supprime l'administrateur)
       description: >
-        Possible uniquement si l'administrateur n'a jamais choisi de mot de passe (`canDelete`). Un administrateur
+        Possible uniquement si l'invité ne s'est jamais connecté (`canDelete`). Un administrateur
         qui s'est déjà connecté n'est jamais supprimé : il est désactivé.
       x-permission: ADMINS:DELETE
       parameters:
@@ -347,7 +330,7 @@ paths:
     post:
       tags:
         - Administrateurs
-      summary: Renvoie l'invitation (nouveau lien de 48 h, l'ancien est invalidé)
+      summary: Renvoie l'invitation (nouveau mot de passe temporaire de 48 h, l'ancien ne fonctionne plus)
       x-permission: ADMINS:EDIT
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -799,10 +782,10 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Expiration du dernier lien d'invitation valable (statut INVITED)
+          description: Expiration du mot de passe temporaire de l'invitation (statut INVITED)
         canDelete:
           type: boolean
-          description: Vrai tant que l'invitation n'a pas été acceptée
+          description: Vrai tant que l'invité ne s'est jamais connecté
       required:
         - id
         - firstName

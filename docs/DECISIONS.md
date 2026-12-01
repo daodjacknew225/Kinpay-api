@@ -181,3 +181,13 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Règles inchangées : pas de modification de son propre rôle ni de sa propre désactivation ; un Super Admin n'est modifiable que par un Super Admin ; il reste toujours un Super Admin actif.
 - `GET /admin/roles` est aussi lisible avec `Administrateurs : voir` (filtre et choix du rôle sur la page Administrateurs) ; la modification des rôles exige toujours `Rôles et permissions : modifier`.
 - Chaque action est journalisée : `ADMIN_UPDATED`, `ADMIN_INVITE_RESENT`, `ADMIN_INVITE_CANCELLED`, `ADMIN_UNLOCKED`, `ADMIN_PASSWORD_RESET_SENT` (en plus des actions existantes).
+
+## D22 — Invitation par mot de passe temporaire
+
+- À la demande du porteur du projet (01/12/2026), l'e-mail d'invitation contient un **mot de passe temporaire** au lieu d'un lien d'activation (remplace le lien « à usage unique valable 48 h » de SPECS §2, écran 6).
+- Le mot de passe est **unique pour chaque invité** : 12 caractères aléatoires (lettres et chiffres, sans caractères ambigus), générés par l'API, stockés hachés (Argon2id), jamais affichés dans la console.
+- Il est valable **48 heures** (expiration portée par un jeton `INVITE`). « Renvoyer l'invitation » en génère un nouveau ; l'ancien ne fonctionne plus.
+- La première connexion avec ce mot de passe fait passer le compte de « Invitation envoyée » à « Actif » (`INVITE_ACCEPTED` au journal) et **impose de choisir un nouveau mot de passe** avant d'accéder à la console.
+- Une invitation est « non acceptée » tant que l'invité ne s'est jamais connecté : c'est la condition pour l'annuler (D21).
+- L'ancien parcours par lien (`POST /admin/auth/accept-invite`, page `/admin/invitation`) est supprimé.
+- E-mails : Resend en SMTP (`SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_PASSWORD` = clé API Resend, dans le `.env` du serveur uniquement) ; l'expéditeur `no-reply@kinpay.cd` exige que le domaine `kinpay.cd` soit vérifié dans Resend.

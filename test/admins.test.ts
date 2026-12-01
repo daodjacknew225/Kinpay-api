@@ -1,12 +1,22 @@
 import request from 'supertest';
 import { testOutbox } from '../src/lib/mailer';
 import { disconnectPrisma } from '../src/lib/prisma';
-import { PASSWORD, app, auditCount, createAdmin, db, login, loginAs, resetDb } from './helpers';
+import {
+  PASSWORD,
+  app,
+  auditCount,
+  createAdmin,
+  db,
+  lastTemporaryPassword,
+  login,
+  loginAs,
+  resetDb,
+} from './helpers';
 
 beforeEach(resetDb);
 afterAll(disconnectPrisma);
 
-/** Jeton du lien contenu dans le dernier e-mail envoyé. */
+/** Jeton du lien contenu dans le dernier e-mail envoyé (réinitialisation du mot de passe). */
 function lastMailToken(): string {
   const mail = testOutbox.at(-1)!;
   return new URL(mail.text.match(/https?:\/\/\S+/)![0]).searchParams.get('token')!;
@@ -146,30 +156,27 @@ describe('Modification d’un administrateur', () => {
 });
 
 describe('Renvoi d’une invitation', () => {
-  it('envoie un nouveau lien et invalide le précédent', async () => {
+  it('envoie un nouveau mot de passe temporaire ; le précédent ne fonctionne plus', async () => {
     const { auth } = await loginAs('Super Admin');
     const invited = await invite(auth);
-    const firstToken = lastMailToken();
+    const firstPassword = lastTemporaryPassword();
 
     const res = await request(app).post(`/api/admin/admins/${invited.id}/resend-invite`).set(auth);
     expect(res.status).toBe(200);
     expect(testOutbox).toHaveLength(2);
     expect(testOutbox[1]!.to).toBe('nouveau@test.kinpay.cd');
-    const secondToken = lastMailToken();
-    expect(secondToken).not.toBe(firstToken);
+    const secondPassword = lastTemporaryPassword();
+    expect(secondPassword).not.toBe(firstPassword);
     expect(await auditCount({ action: 'ADMIN_INVITE_RESENT' })).toBe(1);
 
     const old = await request(app)
-      .post('/api/admin/auth/accept-invite')
-      .send({ token: firstToken, password: PASSWORD });
-    expect(old.status).toBe(400);
-    const ok = await request(app)
-      .post('/api/admin/auth/accept-invite')
-      .send({ token: secondToken, password: PASSWORD });
-    expect(ok.status).toBe(204);
+      .post('/api/admin/auth/login')
+      .send({ email: 'nouveau@test.kinpay.cd', password: firstPassword });
+    expect(old.status).toBe(401);
+    await expect(login('nouveau@test.kinpay.cd', secondPassword)).resolves.toBeDefined();
   });
 
-  it('refuse pour un administrateur qui a déjà accepté', async () => {
+  it('refuse pour un administrateur qui s’est déjà connecté', async () => {
     const { auth } = await loginAs('Super Admin');
     const active = await createAdmin('Support');
     const res = await request(app).post(`/api/admin/admins/${active.id}/resend-invite`).set(auth);
@@ -192,23 +199,31 @@ describe('Renvoi d’une invitation', () => {
 });
 
 describe('Annulation d’une invitation', () => {
-  it('supprime un administrateur qui n’a jamais accepté, et le journalise', async () => {
+  it('supprime un invité qui ne s’est jamais connecté, et le journalise', async () => {
     const { auth } = await loginAs('Super Admin');
     const invited = await invite(auth);
-    const token = lastMailToken();
+    const temporary = lastTemporaryPassword();
 
     const res = await request(app).delete(`/api/admin/admins/${invited.id}`).set(auth);
     expect(res.status).toBe(204);
     expect(await db.admin.findUnique({ where: { id: invited.id } })).toBeNull();
     expect(await auditCount({ action: 'ADMIN_INVITE_CANCELLED' })).toBe(1);
 
-    const accept = await request(app)
-      .post('/api/admin/auth/accept-invite')
-      .send({ token, password: PASSWORD });
-    expect(accept.status).toBe(400);
+    const refused = await request(app)
+      .post('/api/admin/auth/login')
+      .send({ email: 'nouveau@test.kinpay.cd', password: temporary });
+    expect(refused.status).toBe(401);
   });
 
-  it('ne supprime jamais un administrateur qui a déjà un mot de passe', async () => {
+  it('ne supprime jamais un administrateur qui s’est déjà connecté', async () => {
+    const { auth: superAuth } = await loginAs('Super Admin');
+    const invited = await invite(superAuth);
+    await login('nouveau@test.kinpay.cd', lastTemporaryPassword());
+    const accepted = await request(app).delete(`/api/admin/admins/${invited.id}`).set(superAuth);
+    expect(accepted.status).toBe(409);
+  });
+
+  it('ne supprime jamais un administrateur actif', async () => {
     const { auth } = await loginAs('Super Admin');
     const active = await createAdmin('Support');
     const res = await request(app).delete(`/api/admin/admins/${active.id}`).set(auth);

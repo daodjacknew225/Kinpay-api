@@ -21,9 +21,6 @@ const tokenSchema = z
 export const resetPasswordSchema = z.object({ token: tokenSchema, password: passwordSchema });
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
-export const acceptInviteSchema = z.object({ token: tokenSchema, password: passwordSchema });
-export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
-
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Le mot de passe actuel est obligatoire.').max(256),
   newPassword: passwordSchema,

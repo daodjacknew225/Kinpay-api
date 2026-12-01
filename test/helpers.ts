@@ -85,6 +85,14 @@ export async function loginAs(roleName: string) {
   return { admin, session, auth: { Authorization: `Bearer ${session.accessToken}` } };
 }
 
+/** Mot de passe temporaire contenu dans le dernier e-mail d'invitation. */
+export function lastTemporaryPassword(): string {
+  const mail = testOutbox.at(-1);
+  const match = mail?.text.match(/Mot de passe temporaire : (\S+)/);
+  if (!match) throw new Error('Aucun mot de passe temporaire dans le dernier e-mail');
+  return match[1]!;
+}
+
 export function auditCount(where: { action?: string } = {}) {
   return db.auditLog.count({ where });
 }

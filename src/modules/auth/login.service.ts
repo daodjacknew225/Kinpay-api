@@ -31,8 +31,16 @@ export async function verifyCredentials(
   const admin = await db.admin.findUnique({ where: { email } });
   const now = new Date();
 
-  // E-mail inconnu, invitation non acceptée ou compte désactivé
-  if (!admin || admin.status !== 'ACTIVE' || !admin.passwordHash) {
+  // Un invité se connecte avec le mot de passe temporaire reçu par e-mail, tant que l'invitation n'a pas expiré.
+  const invited = admin?.status === 'INVITED';
+  const invitationValid =
+    invited &&
+    (await db.adminToken.count({
+      where: { adminId: admin!.id, type: 'INVITE', usedAt: null, expiresAt: { gt: now } },
+    })) > 0;
+
+  // E-mail inconnu, invitation expirée ou compte désactivé
+  if (!admin || !admin.passwordHash || (admin.status !== 'ACTIVE' && !invitationValid)) {
     await verifyDummyPassword(password);
     await db.$transaction((tx) =>
       recordAudit(tx, ctx, {
@@ -41,7 +49,7 @@ export async function verifyCredentials(
         targetType: admin ? 'ADMIN' : 'ADMIN_EMAIL',
         targetId: admin?.id,
         targetLabel: email,
-        detail: admin ? 'Compte inactif ou invitation non acceptée' : 'E-mail inconnu',
+        detail: !admin ? 'E-mail inconnu' : invited ? 'Invitation expirée' : 'Compte désactivé',
       }),
     );
     throw AppError.unauthorized('INVALID_CREDENTIALS');
@@ -102,8 +110,31 @@ export async function verifyCredentials(
   const updated = await db.$transaction(async (tx) => {
     const a = await tx.admin.update({
       where: { id: admin.id },
-      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now, lastActiveAt: now },
+      data: {
+        failedLoginCount: 0,
+        lockedUntil: null,
+        lastLoginAt: now,
+        lastActiveAt: now,
+        status: invited ? 'ACTIVE' : undefined,
+      },
     });
+    if (invited) {
+      // Première connexion d'un invité : le compte devient actif (changement de mot de passe exigé ensuite).
+      await tx.adminToken.updateMany({
+        where: { adminId: admin.id, type: 'INVITE', usedAt: null },
+        data: { usedAt: now },
+      });
+      await recordAudit(tx, ctx, {
+        adminId: admin.id,
+        action: 'INVITE_ACCEPTED',
+        targetType: 'ADMIN',
+        targetId: admin.id,
+        targetLabel: email,
+        detail: 'Première connexion avec le mot de passe temporaire',
+        before: { status: 'INVITED' },
+        after: { status: 'ACTIVE' },
+      });
+    }
     await recordAudit(tx, ctx, {
       adminId: admin.id,
       action: 'LOGIN_SUCCEEDED',

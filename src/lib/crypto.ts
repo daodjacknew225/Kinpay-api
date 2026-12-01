@@ -4,6 +4,7 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
+  randomInt,
   timingSafeEqual,
 } from 'node:crypto';
 import { env } from '../config/env';
@@ -40,6 +41,28 @@ export async function verifyDummyPassword(password: string): Promise<void> {
 
 export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
+}
+
+const TEMP_LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+const TEMP_DIGITS = '23456789';
+
+/**
+ * Mot de passe temporaire envoyé dans l'e-mail d'invitation : 12 caractères aléatoires
+ * (sans caractères ambigus 0/O, 1/l/I), avec au moins une lettre et un chiffre.
+ */
+export function generateTemporaryPassword(length = 12): string {
+  const all = TEMP_LETTERS + TEMP_DIGITS;
+  const chars = [
+    TEMP_LETTERS[randomInt(TEMP_LETTERS.length)]!,
+    TEMP_DIGITS[randomInt(TEMP_DIGITS.length)]!,
+  ];
+  while (chars.length < length) chars.push(all[randomInt(all.length)]!);
+  // Mélange de Fisher-Yates : la lettre et le chiffre imposés ne sont pas toujours en tête
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+  }
+  return chars.join('');
 }
 
 export function sha256(value: string): string {

@@ -35,30 +35,42 @@ export function invitationEmail(params: {
   firstName: string;
   roleName: string;
   invitedBy: string;
-  url: string;
+  /** Page de connexion de la console. */
+  loginUrl: string;
+  /** Mot de passe temporaire, valable 48 h, à changer à la première connexion. */
+  temporaryPassword: string;
 }): MailMessage {
-  const { firstName, roleName, invitedBy, url } = params;
+  const { to, firstName, roleName, invitedBy, loginUrl, temporaryPassword } = params;
   const subject = "Invitation à la console d'administration KinPay";
   const text = [
     `Bonjour ${firstName},`,
     '',
     `${invitedBy} vous invite à rejoindre la console d'administration KinPay avec le rôle « ${roleName} ».`,
     '',
-    'Pour activer votre compte et choisir votre mot de passe, ouvrez ce lien (valable 48 heures, utilisable une seule fois) :',
-    url,
+    `Adresse de connexion : ${loginUrl}`,
+    `E-mail : ${to}`,
+    `Mot de passe temporaire : ${temporaryPassword}`,
     '',
+    'Ce mot de passe est valable 48 heures. Vous devrez en choisir un nouveau à votre première connexion.',
     "Si vous n'attendiez pas cette invitation, ignorez cet e-mail.",
     '',
     "L'équipe KinPay",
   ].join('\n');
+  const row = (label: string, valueHtml: string) =>
+    `<tr><td style="padding:6px 12px 6px 0;color:#5B6474;font-size:13px;white-space:nowrap">${escapeHtml(label)}</td><td style="padding:6px 0;font-size:14px;font-weight:600">${valueHtml}</td></tr>`;
+  const code = `<code style="font-family:Consolas,monospace;font-size:15px;background:#F5F7FB;border:1px solid #E3E8F0;border-radius:6px;padding:4px 8px;letter-spacing:1px">${escapeHtml(temporaryPassword)}</code>`;
   const html = layout(
     'Vous êtes invité sur KinPay',
     `<p style="margin:0 0 12px;line-height:1.6">Bonjour ${escapeHtml(firstName)},</p>
      <p style="margin:0 0 12px;line-height:1.6">${escapeHtml(invitedBy)} vous invite à rejoindre la console d'administration KinPay avec le rôle <strong>${escapeHtml(roleName)}</strong>.</p>
-     ${button(url, 'Activer mon compte')}
-     <p style="margin:0;font-size:13px;color:#5B6474;line-height:1.6">Ce lien est valable 48 heures et ne peut être utilisé qu'une seule fois. Si vous n'attendiez pas cette invitation, ignorez cet e-mail.</p>`,
+     <table role="presentation" style="margin:16px 0;border-collapse:collapse">
+       ${row('E-mail', escapeHtml(to))}
+       ${row('Mot de passe temporaire', code)}
+     </table>
+     ${button(loginUrl, 'Me connecter')}
+     <p style="margin:0;font-size:13px;color:#5B6474;line-height:1.6">Ce mot de passe est valable 48 heures. Vous devrez en choisir un nouveau à votre première connexion. Si vous n'attendiez pas cette invitation, ignorez cet e-mail.</p>`,
   );
-  return { to: params.to, subject, text, html };
+  return { to, subject, text, html };
 }
 
 export function passwordResetEmail(params: {

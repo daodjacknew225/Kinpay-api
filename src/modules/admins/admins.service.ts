@@ -2,6 +2,7 @@ import { SUPER_ADMIN_ROLE_KEY, fullName, shortName } from '../../domain';
 import type { AdminDto, InviteAdminInput, UpdateAdminInput } from '../../domain';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/app-error';
+import { generateTemporaryPassword, hashPassword } from '../../lib/crypto';
 import { invitationEmail, passwordResetEmail } from '../../lib/mail-templates';
 import { sendMail } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
@@ -28,7 +29,7 @@ function toDto(a: AdminWithRole, now = new Date()): AdminDto {
     createdAt: a.createdAt.toISOString(),
     lockedUntil: a.lockedUntil && a.lockedUntil > now ? a.lockedUntil.toISOString() : null,
     invitationExpiresAt: invite?.expiresAt.toISOString() ?? null,
-    canDelete: a.passwordHash === null,
+    canDelete: invitationPending(a),
   };
 }
 
@@ -47,8 +48,45 @@ async function findOrFail(tx: Tx, id: string): Promise<AdminWithRole> {
   return admin;
 }
 
-function invitationUrl(token: string): string {
-  return `${env().WEB_ORIGIN}/admin/invitation?token=${encodeURIComponent(token)}`;
+/** Invitation jamais acceptée : l'invité ne s'est encore jamais connecté (D22). */
+function invitationPending(a: { status: string; lastLoginAt: Date | null }): boolean {
+  return a.status !== 'ACTIVE' && a.lastLoginAt === null;
+}
+
+/**
+ * Prépare l'invitation : nouveau mot de passe temporaire (à changer à la première connexion),
+ * valable 48 h. L'expiration est portée par un jeton INVITE ; les précédents sont invalidés.
+ */
+async function issueInvitation(tx: Tx, adminId: string, actorId: string): Promise<string> {
+  const temporaryPassword = generateTemporaryPassword();
+  await tx.admin.update({
+    where: { id: adminId },
+    data: {
+      passwordHash: await hashPassword(temporaryPassword),
+      mustChangePassword: true,
+      failedLoginCount: 0,
+      lockedUntil: null,
+    },
+  });
+  await createAdminToken(tx, adminId, 'INVITE', INVITE_TTL_MS, actorId);
+  return temporaryPassword;
+}
+
+function sendInvitation(
+  admin: AdminWithRole,
+  temporaryPassword: string,
+  actor: AuthenticatedAdmin,
+): Promise<void> {
+  return sendMail(
+    invitationEmail({
+      to: admin.email,
+      firstName: admin.firstName,
+      roleName: admin.role.name,
+      invitedBy: fullName(actor.firstName, actor.lastName),
+      loginUrl: `${env().WEB_ORIGIN}/admin/connexion`,
+      temporaryPassword,
+    }),
+  );
 }
 
 export async function listAdmins(filter: AdminFilter): Promise<AdminDto[]> {
@@ -65,7 +103,7 @@ export async function inviteAdmin(
   actor: AuthenticatedAdmin,
   ctx: RequestContext,
 ): Promise<AdminDto> {
-  const { admin, token, roleName } = await prisma().$transaction(async (tx) => {
+  const { admin, temporaryPassword } = await prisma().$transaction(async (tx) => {
     const role = await tx.role.findUnique({ where: { id: input.roleId } });
     if (!role)
       throw AppError.badRequest('VALIDATION_ERROR', 'Ce rôle n’existe pas.', {
@@ -93,7 +131,7 @@ export async function inviteAdmin(
           },
         });
 
-    const t = await createAdminToken(tx, saved.id, 'INVITE', INVITE_TTL_MS, actor.id);
+    const temporaryPassword = await issueInvitation(tx, saved.id, actor.id);
     await recordAudit(tx, ctx, {
       action: 'ADMIN_INVITED',
       targetType: 'ADMIN',
@@ -102,18 +140,10 @@ export async function inviteAdmin(
       detail: `Rôle : ${role.name}${existing ? ' (invitation renvoyée)' : ''}`,
       after: { email: saved.email, roleId: role.id, status: saved.status },
     });
-    return { admin: await findOrFail(tx, saved.id), token: t, roleName: role.name };
+    return { admin: await findOrFail(tx, saved.id), temporaryPassword };
   });
 
-  await sendMail(
-    invitationEmail({
-      to: admin.email,
-      firstName: admin.firstName,
-      roleName,
-      invitedBy: fullName(actor.firstName, actor.lastName),
-      url: invitationUrl(token),
-    }),
-  );
+  await sendInvitation(admin, temporaryPassword, actor);
   return toDto(admin);
 }
 
@@ -162,13 +192,17 @@ export async function updateAdmin(
       throw AppError.conflict('LAST_SUPER_ADMIN');
     }
 
-    // Un compte qui n'a jamais accepté son invitation n'a pas de mot de passe : il redevient « Invité ».
+    // Un invité désactivé avant sa première connexion redevient « Invité » (invitation à renvoyer).
+    const wasInvited =
+      wantsEnable &&
+      invitationPending(target) &&
+      (await tx.adminToken.count({ where: { adminId: id, type: 'INVITE' } })) > 0;
     const newStatus = wantsDisable
       ? 'DISABLED'
       : wantsEnable
-        ? target.passwordHash
-          ? 'ACTIVE'
-          : 'INVITED'
+        ? wasInvited
+          ? 'INVITED'
+          : 'ACTIVE'
         : undefined;
 
     await tx.admin.update({
@@ -238,44 +272,36 @@ export async function updateAdmin(
   });
 }
 
-/** Renvoie l'invitation d'un administrateur qui ne l'a pas encore acceptée : nouveau lien de 48 h, l'ancien est invalidé. */
+/** Renvoie l'invitation d'un invité qui ne s'est pas encore connecté : nouveau mot de passe temporaire de 48 h, l'ancien ne fonctionne plus. */
 export async function resendInvite(
   id: string,
   actor: AuthenticatedAdmin,
   ctx: RequestContext,
 ): Promise<AdminDto> {
-  const { admin, token } = await prisma().$transaction(async (tx) => {
+  const { admin, temporaryPassword } = await prisma().$transaction(async (tx) => {
     const target = await findOrFail(tx, id);
     assertCanManage(target, actor);
-    if (target.passwordHash) throw AppError.conflict('INVITATION_NOT_PENDING');
+    if (target.status === 'ACTIVE') throw AppError.conflict('INVITATION_NOT_PENDING');
     if (target.status === 'DISABLED') throw AppError.conflict('INVITATION_DISABLED');
 
-    const t = await createAdminToken(tx, id, 'INVITE', INVITE_TTL_MS, actor.id);
+    const temporaryPassword = await issueInvitation(tx, id, actor.id);
     await recordAudit(tx, ctx, {
       action: 'ADMIN_INVITE_RESENT',
       targetType: 'ADMIN',
       targetId: id,
       targetLabel: label(target),
-      detail: `Nouveau lien envoyé à ${target.email} (valable 48 h)`,
+      detail: `Nouveau mot de passe temporaire envoyé à ${target.email} (valable 48 h)`,
     });
-    return { admin: await findOrFail(tx, id), token: t };
+    return { admin: await findOrFail(tx, id), temporaryPassword };
   });
 
-  await sendMail(
-    invitationEmail({
-      to: admin.email,
-      firstName: admin.firstName,
-      roleName: admin.role.name,
-      invitedBy: fullName(actor.firstName, actor.lastName),
-      url: invitationUrl(token),
-    }),
-  );
+  await sendInvitation(admin, temporaryPassword, actor);
   return toDto(admin);
 }
 
 /**
- * Annule une invitation jamais acceptée : l'administrateur est supprimé (ses liens aussi, par cascade).
- * Un administrateur qui a déjà choisi son mot de passe n'est jamais supprimé, seulement désactivé.
+ * Annule une invitation jamais acceptée : l'administrateur est supprimé (ses jetons aussi, par cascade).
+ * Un administrateur qui s'est déjà connecté n'est jamais supprimé, seulement désactivé.
  */
 export async function cancelInvite(
   id: string,
@@ -285,7 +311,7 @@ export async function cancelInvite(
   await prisma().$transaction(async (tx) => {
     const target = await findOrFail(tx, id);
     assertCanManage(target, actor);
-    if (target.passwordHash) throw AppError.conflict('INVITATION_NOT_PENDING');
+    if (!invitationPending(target)) throw AppError.conflict('INVITATION_NOT_PENDING');
 
     await tx.admin.delete({ where: { id } });
     await recordAudit(tx, ctx, {

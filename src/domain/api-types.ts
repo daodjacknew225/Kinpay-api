@@ -59,9 +59,9 @@ export interface AdminDto {
   createdAt: string;
   /** Fin du blocage après 5 essais incorrects ; null si le compte n'est pas bloqué. */
   lockedUntil: string | null;
-  /** Expiration du dernier lien d'invitation valable (statut INVITED) ; null sinon. */
+  /** Expiration du mot de passe temporaire de l'invitation (statut INVITED) ; null sinon. */
   invitationExpiresAt: string | null;
-  /** Vrai tant que l'invitation n'a pas été acceptée : l'administrateur peut être supprimé. */
+  /** Vrai tant que l'invité ne s'est jamais connecté : l'invitation peut être annulée. */
   canDelete: boolean;
 }
 
