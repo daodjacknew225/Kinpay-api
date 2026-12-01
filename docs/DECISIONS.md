@@ -172,7 +172,7 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 
 ## D21 — Gestion des comptes administrateur
 
-- À la demande du porteur du projet (01/12/2026), page dédiée **`/admin/administrateurs`** (menu *Administration*), écran `ADMINS` de la matrice D3. Pas de maquette : présentation reprise du tableau de `Comptes.dc.html`.
+- À la demande du porteur du projet (01/12/2026), page dédiée **`/admin/administrateurs`** (menu _Administration_), écran `ADMINS` de la matrice D3. Pas de maquette : présentation reprise du tableau de `Comptes.dc.html`.
 - L'écran **Rôles et permissions** ne montre plus la liste « Administrateurs avec ce rôle » ni le bouton « Inviter un administrateur » (SPECS §2, écran 6) : tout se fait depuis la page Administrateurs (demande du porteur du projet, 01/12/2026). Le nombre d'administrateurs par rôle reste affiché dans la liste des rôles.
 - Liste de tous les administrateurs avec recherche (prénom, nom, e-mail) et filtres rôle / statut ; blocage en cours et validité du lien d'invitation affichés.
 - Fenêtre « Gérer » — avec `Administrateurs : modifier` : modifier prénom, nom et rôle ; renvoyer l'invitation (nouveau lien de 48 h, l'ancien est invalidé) ; débloquer (blocage de 30 min après 5 essais) ; envoyer un lien de réinitialisation du mot de passe (1 h, sessions ouvertes fermées, jamais pour soi-même) ; désactiver / réactiver.
