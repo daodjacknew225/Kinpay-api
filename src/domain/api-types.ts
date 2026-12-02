@@ -1,7 +1,15 @@
 /**
  * Formes des réponses de l'API (DTO), partagées avec le front.
  */
-import type { AdminStatus, AuditType } from './enums';
+import type {
+  AdminStatus,
+  AuditType,
+  CurrencyCode,
+  FeeOperation,
+  FeePayer,
+  KycLevel,
+  RateSource,
+} from './enums';
 import type { PermissionKey } from './permissions';
 
 export interface Paginated<T> {
@@ -85,4 +93,69 @@ export interface AuditLogDto {
 export interface AuditListResponse extends Paginated<AuditLogDto> {
   /** Administrateurs proposés dans le filtre. */
   admins: { id: string; name: string }[];
+}
+
+// ── Paramètres : devises, taux, frais, plafonds KYC, modules ──
+// Les montants sont des chaînes décimales (« 2850.5 ») pour ne rien perdre en précision ; null = à définir.
+
+export interface CurrencyDto {
+  code: CurrencyCode;
+  name: string;
+  symbol: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface ExchangeRateDto {
+  base: CurrencyCode;
+  quote: CurrencyCode;
+  buy: string;
+  sell: string;
+  source: RateSource;
+  createdAt: string;
+  /** Nom complet de l'auteur, null si inconnu. */
+  createdBy: string | null;
+}
+
+export interface FeeDto {
+  operation: FeeOperation;
+  currency: CurrencyCode;
+  fixed: string | null;
+  percent: string | null;
+  min: string | null;
+  max: string | null;
+  payer: FeePayer;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface KycLimitDto {
+  level: KycLevel;
+  currency: CurrencyCode;
+  perTransaction: string | null;
+  perDay: string | null;
+  maxBalance: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface ModuleDto {
+  key: string;
+  name: string;
+  phase: number;
+  enabled: boolean;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+/** GET /admin/settings — une section vaut null si le rôle n'a pas la permission « Voir » correspondante. */
+export interface SettingsResponse {
+  /** Devises et taux : écran CURRENCIES. */
+  currencies: CurrencyDto[] | null;
+  exchangeRate: { current: ExchangeRateDto | null; history: ExchangeRateDto[] } | null;
+  /** Frais et plafonds KYC : écran FEES. */
+  fees: FeeDto[] | null;
+  limits: KycLimitDto[] | null;
+  /** Modules : écran MODULES. */
+  modules: ModuleDto[] | null;
 }

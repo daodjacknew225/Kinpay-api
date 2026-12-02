@@ -10,3 +10,4 @@ export * from './schemas/common';
 export * from './schemas/auth';
 export * from './schemas/roles';
 export * from './schemas/audit';
+export * from './schemas/settings';

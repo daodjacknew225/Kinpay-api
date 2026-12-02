@@ -196,3 +196,14 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 
 - Nom officiel de l'application communiqué par le porteur du projet (01/12/2026) : **KINPAY CASH**, écrit **« KinPay Cash »** dans l'interface et les e-mails (logo, titres d'onglet « KinPay Cash Admin · … », textes, e-mails, expéditeur `KinPay Cash <no-reply@kinpay.cd>`).
 - Inchangés : noms de domaine (`kinpay.cd`), noms des dépôts, du code, des bases et des processus (`kinpay-api-*`). Les maquettes `design/*.dc.html` gardent « KinPay » : l'application les reprend avec le nouveau nom.
+
+## D24 — Écran « Devises, taux et frais »
+
+- À la demande du porteur du projet (02/12/2026), l'écran `/admin/parametres` (maquette `Frais.dc.html`) est livré avant le Sprint 2, en entier : devises, taux USD → CDF, grille de frais, **plafonds KYC** (D4) et **modules** (l'entrée « Modules » du menu mène à la section `#modules`).
+- **Devises** : CDF reste la devise par défaut, toujours active ; **USD peut être désactivée**. Une devise désactivée disparaît des sélecteurs de frais et de plafonds, et l'API refuse de modifier ses frais et plafonds (`CURRENCY_INACTIVE`).
+- **Taux** : saisie manuelle uniquement ; l'option « API de taux » est visible mais grisée (« bientôt disponible ») tant qu'aucun fournisseur n'est choisi. Chaque enregistrement ajoute une version (historique des 10 dernières valeurs affiché). Le taux d'achat ne peut pas dépasser le taux de vente.
+- **Frais** : une ligne par opération et par devise (sélecteur CDF / USD) ; chaque ligne modifiée crée une nouvelle version (D4). « Payé par » n'est pas modifiable (comme la maquette). Case vide = montant à définir. Le minimum ne dépasse pas le maximum ; pourcentage entre 0 et 100.
+- **Plafonds KYC** : par transaction, par jour et solde maximum, par niveau (0 à 2) et par devise ; le plafond par transaction ne dépasse pas le plafond par jour.
+- **Enregistrement** : un seul bouton « Enregistrer les modifications » ; une fenêtre de confirmation liste chaque ancienne et nouvelle valeur ; chaque changement est inscrit au journal d'audit (`EXCHANGE_RATE_UPDATED`, `FEES_UPDATED`, `LIMITS_UPDATED`, `MODULE_TOGGLED`, `CURRENCY_TOGGLED`). Quitter la page avec des modifications non enregistrées demande confirmation.
+- **Permissions** (D3) : devises et taux → `Devises et taux` ; frais et plafonds → `Frais et limites` ; modules → `Modules`. Sans « modifier », la section est en lecture seule ; sans « voir », elle n'est pas affichée.
+- Saisie à la française acceptée (« 2 850,5 ») ; montants échangés en chaînes décimales pour ne rien perdre en précision.

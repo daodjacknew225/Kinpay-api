@@ -1,0 +1,410 @@
+import { Prisma } from '@prisma/client';
+import type { Fee, KycLevelLimit } from '@prisma/client';
+import {
+  FEE_OPERATION_LABELS,
+  formatMoney,
+  formatNumber,
+  fullName,
+  permissionKey,
+} from '../../domain';
+import type {
+  CreateExchangeRateInput,
+  CurrencyCode,
+  CurrencyDto,
+  ExchangeRateDto,
+  FeeDto,
+  FeeOperation,
+  KycLevel,
+  KycLimitDto,
+  ModuleDto,
+  SettingsResponse,
+  UpdateFeesInput,
+  UpdateLimitsInput,
+} from '../../domain';
+import { AppError } from '../../lib/app-error';
+import { prisma } from '../../lib/prisma';
+import type { Tx } from '../../lib/prisma';
+import type { RequestContext } from '../../lib/request';
+import type { AuthenticatedAdmin } from '../../types/express';
+import { recordAudit } from '../audit/audit.service';
+
+/** Taux affiché et modifié dans la console : 1 USD → CDF. */
+const RATE_BASE: CurrencyCode = 'USD';
+const RATE_QUOTE: CurrencyCode = 'CDF';
+const RATE_HISTORY_SIZE = 10;
+
+type Db = ReturnType<typeof prisma> | Tx;
+
+// ── Conversions ───────────────────────────────────────────────
+
+const dec = (v: Prisma.Decimal | null): string | null => (v === null ? null : v.toString());
+
+/** Égalité de deux montants (chaînes décimales ou null) : « 2500 » = « 2500.00 ». */
+function sameAmount(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  return new Prisma.Decimal(a).equals(b);
+}
+
+const money = (v: string | null, currency: CurrencyCode) =>
+  v === null ? '—' : formatMoney(v, currency);
+const percent = (v: string | null) => (v === null ? '—' : `${formatNumber(Number(v))} %`);
+const rate = (v: string) =>
+  new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 }).format(Number(v));
+
+/** « Fixe : — → 500 FC · Minimum : 0 FC → 100 FC » (seulement les champs modifiés). */
+function describeChanges(
+  fields: {
+    label: string;
+    before: string | null;
+    after: string | null;
+    show: (v: string | null) => string;
+  }[],
+): string {
+  return fields
+    .filter((f) => !sameAmount(f.before, f.after))
+    .map((f) => `${f.label} : ${f.show(f.before)} → ${f.show(f.after)}`)
+    .join(' · ');
+}
+
+/** Noms des auteurs des modifications (les tables de paramètres ne gardent que l'identifiant). */
+async function authorNames(db: Db, ids: (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id): id is string => !!id))];
+  if (unique.length === 0) return new Map();
+  const admins = await db.admin.findMany({
+    where: { id: { in: unique } },
+    select: { id: true, firstName: true, lastName: true },
+  });
+  return new Map(admins.map((a) => [a.id, fullName(a.firstName, a.lastName)]));
+}
+
+/** Dernière version de chaque ligne de frais (D4 : une ligne par modification). */
+async function currentFees(db: Db, currency?: CurrencyCode): Promise<Fee[]> {
+  const rows = await db.fee.findMany({
+    where: { currency },
+    orderBy: [{ updatedAt: 'desc' }],
+  });
+  const latest = new Map<string, Fee>();
+  for (const row of rows) {
+    const key = `${row.operation}:${row.currency}`;
+    if (!latest.has(key)) latest.set(key, row);
+  }
+  return [...latest.values()];
+}
+
+async function assertCurrencyActive(db: Db, code: CurrencyCode): Promise<void> {
+  const currency = await db.currency.findUnique({ where: { code } });
+  if (!currency) throw AppError.notFound();
+  if (!currency.isActive) throw AppError.conflict('CURRENCY_INACTIVE');
+}
+
+// ── Lecture ───────────────────────────────────────────────────
+
+export async function getSettings(actor: AuthenticatedAdmin): Promise<SettingsResponse> {
+  const db = prisma();
+  const can = (screen: 'CURRENCIES' | 'FEES' | 'MODULES') =>
+    actor.permissions.has(permissionKey(screen, 'VIEW'));
+
+  const [currencies, rates, fees, limits, modules] = await Promise.all([
+    can('CURRENCIES')
+      ? db.currency.findMany({ orderBy: [{ isDefault: 'desc' }, { code: 'asc' }] })
+      : null,
+    can('CURRENCIES')
+      ? db.exchangeRate.findMany({
+          where: { base: RATE_BASE, quote: RATE_QUOTE },
+          orderBy: { createdAt: 'desc' },
+          take: RATE_HISTORY_SIZE,
+        })
+      : null,
+    can('FEES') ? currentFees(db) : null,
+    can('FEES')
+      ? db.kycLevelLimit.findMany({ orderBy: [{ currency: 'asc' }, { level: 'asc' }] })
+      : null,
+    can('MODULES') ? db.module.findMany({ orderBy: [{ phase: 'asc' }, { name: 'asc' }] }) : null,
+  ]);
+
+  const names = await authorNames(db, [
+    ...(rates ?? []).map((r) => r.createdById),
+    ...(fees ?? []).map((f) => f.updatedById),
+    ...(limits ?? []).map((l) => l.updatedById),
+    ...(modules ?? []).map((m) => m.updatedById),
+  ]);
+  const by = (id: string | null) => (id ? (names.get(id) ?? null) : null);
+
+  const rateDtos: ExchangeRateDto[] = (rates ?? []).map((r) => ({
+    base: r.base as CurrencyCode,
+    quote: r.quote as CurrencyCode,
+    buy: r.buy.toString(),
+    sell: r.sell.toString(),
+    source: r.source,
+    createdAt: r.createdAt.toISOString(),
+    createdBy: by(r.createdById),
+  }));
+
+  const operationOrder = Object.keys(FEE_OPERATION_LABELS);
+  return {
+    currencies:
+      currencies?.map((c): CurrencyDto => ({
+        code: c.code as CurrencyCode,
+        name: c.name,
+        symbol: c.symbol,
+        isDefault: c.isDefault,
+        isActive: c.isActive,
+      })) ?? null,
+    exchangeRate: rates ? { current: rateDtos[0] ?? null, history: rateDtos } : null,
+    fees:
+      fees
+        ?.sort(
+          (a, b) =>
+            a.currency.localeCompare(b.currency) ||
+            operationOrder.indexOf(a.operation) - operationOrder.indexOf(b.operation),
+        )
+        .map((f): FeeDto => ({
+          operation: f.operation,
+          currency: f.currency as CurrencyCode,
+          fixed: dec(f.fixed),
+          percent: dec(f.percent),
+          min: dec(f.min),
+          max: dec(f.max),
+          payer: f.payer,
+          updatedAt: f.updatedAt.toISOString(),
+          updatedBy: by(f.updatedById),
+        })) ?? null,
+    limits:
+      limits?.map((l): KycLimitDto => ({
+        level: l.level as KycLevel,
+        currency: l.currency as CurrencyCode,
+        perTransaction: dec(l.perTransaction),
+        perDay: dec(l.perDay),
+        maxBalance: dec(l.maxBalance),
+        updatedAt: l.updatedAt.toISOString(),
+        updatedBy: by(l.updatedById),
+      })) ?? null,
+    modules:
+      modules?.map((m): ModuleDto => ({
+        key: m.key,
+        name: m.name,
+        phase: m.phase,
+        enabled: m.enabled,
+        updatedAt: m.updatedAt.toISOString(),
+        updatedBy: by(m.updatedById),
+      })) ?? null,
+  };
+}
+
+// ── Devises ───────────────────────────────────────────────────
+
+/** Active ou désactive une devise ; la devise par défaut (CDF) reste toujours active. */
+export async function setCurrencyActive(
+  code: CurrencyCode,
+  isActive: boolean,
+  ctx: RequestContext,
+): Promise<void> {
+  await prisma().$transaction(async (tx) => {
+    const currency = await tx.currency.findUnique({ where: { code } });
+    if (!currency) throw AppError.notFound();
+    if (currency.isActive === isActive) return;
+    if (currency.isDefault && !isActive) throw AppError.conflict('DEFAULT_CURRENCY_REQUIRED');
+    await tx.currency.update({ where: { code }, data: { isActive } });
+    await recordAudit(tx, ctx, {
+      action: 'CURRENCY_TOGGLED',
+      targetType: 'CURRENCY',
+      targetId: code,
+      targetLabel: `${code} · ${currency.name}`,
+      detail: isActive ? 'Devise activée' : 'Devise désactivée',
+      before: { isActive: currency.isActive },
+      after: { isActive },
+    });
+  });
+}
+
+// ── Taux de change ────────────────────────────────────────────
+
+/** Nouveau taux USD → CDF : une ligne de plus dans l'historique (D4), jamais de modification. */
+export async function createExchangeRate(
+  input: CreateExchangeRateInput,
+  ctx: RequestContext,
+): Promise<void> {
+  await prisma().$transaction(async (tx) => {
+    const previous = await tx.exchangeRate.findFirst({
+      where: { base: RATE_BASE, quote: RATE_QUOTE },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (
+      previous &&
+      previous.source === input.source &&
+      previous.buy.equals(input.buy) &&
+      previous.sell.equals(input.sell)
+    ) {
+      return; // rien n'a changé
+    }
+    const created = await tx.exchangeRate.create({
+      data: {
+        base: RATE_BASE,
+        quote: RATE_QUOTE,
+        buy: input.buy,
+        sell: input.sell,
+        source: input.source,
+        createdById: ctx.adminId,
+      },
+    });
+    const before = previous
+      ? { buy: previous.buy.toString(), sell: previous.sell.toString() }
+      : null;
+    const after = { buy: created.buy.toString(), sell: created.sell.toString() };
+    await recordAudit(tx, ctx, {
+      action: 'EXCHANGE_RATE_UPDATED',
+      targetType: 'EXCHANGE_RATE',
+      targetId: created.id,
+      targetLabel: `1 ${RATE_BASE} → ${RATE_QUOTE}`,
+      detail: `Achat : ${before ? rate(before.buy) : '—'} → ${rate(after.buy)} · Vente : ${
+        before ? rate(before.sell) : '—'
+      } → ${rate(after.sell)}`,
+      before: before ?? undefined,
+      after,
+    });
+  });
+}
+
+// ── Frais ─────────────────────────────────────────────────────
+
+/**
+ * Enregistre la grille de frais d'une devise : chaque ligne modifiée crée une nouvelle version (D4),
+ * avec une entrée au journal d'audit. Les lignes identiques ne sont pas réécrites.
+ * Renvoie le nombre de lignes modifiées.
+ */
+export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): Promise<number> {
+  const { currency } = input;
+  return prisma().$transaction(async (tx) => {
+    await assertCurrencyActive(tx, currency);
+    const current = new Map((await currentFees(tx, currency)).map((f) => [f.operation, f]));
+    let changed = 0;
+    for (const row of input.fees) {
+      const before = current.get(row.operation);
+      if (!before) throw AppError.notFound();
+      const previous = {
+        fixed: dec(before.fixed),
+        percent: dec(before.percent),
+        min: dec(before.min),
+        max: dec(before.max),
+      };
+      const detail = describeChanges([
+        {
+          label: 'Fixe',
+          before: previous.fixed,
+          after: row.fixed,
+          show: (v) => money(v, currency),
+        },
+        { label: '%', before: previous.percent, after: row.percent, show: percent },
+        { label: 'Minimum', before: previous.min, after: row.min, show: (v) => money(v, currency) },
+        { label: 'Maximum', before: previous.max, after: row.max, show: (v) => money(v, currency) },
+      ]);
+      if (!detail) continue;
+      changed += 1;
+      await tx.fee.create({
+        data: {
+          operation: row.operation,
+          currency,
+          fixed: row.fixed,
+          percent: row.percent,
+          min: row.min,
+          max: row.max,
+          payer: before.payer,
+          updatedById: ctx.adminId,
+        },
+      });
+      await recordAudit(tx, ctx, {
+        action: 'FEES_UPDATED',
+        targetType: 'FEE',
+        targetId: `${row.operation}:${currency}`,
+        targetLabel: `${FEE_OPERATION_LABELS[row.operation as FeeOperation]} (${currency})`,
+        detail,
+        before: previous,
+        after: { fixed: row.fixed, percent: row.percent, min: row.min, max: row.max },
+      });
+    }
+    return changed;
+  });
+}
+
+// ── Plafonds KYC ──────────────────────────────────────────────
+
+/** Enregistre les plafonds KYC d'une devise (une ligne par niveau). Renvoie le nombre de niveaux modifiés. */
+export async function updateLimits(input: UpdateLimitsInput, ctx: RequestContext): Promise<number> {
+  const { currency } = input;
+  return prisma().$transaction(async (tx) => {
+    await assertCurrencyActive(tx, currency);
+    const rows = await tx.kycLevelLimit.findMany({ where: { currency } });
+    const current = new Map<number, KycLevelLimit>(rows.map((l) => [l.level, l]));
+    let changed = 0;
+    for (const row of input.limits) {
+      const before = current.get(row.level);
+      const previous = {
+        perTransaction: dec(before?.perTransaction ?? null),
+        perDay: dec(before?.perDay ?? null),
+        maxBalance: dec(before?.maxBalance ?? null),
+      };
+      const show = (v: string | null) => money(v, currency);
+      const detail = describeChanges([
+        {
+          label: 'Par transaction',
+          before: previous.perTransaction,
+          after: row.perTransaction,
+          show,
+        },
+        { label: 'Par jour', before: previous.perDay, after: row.perDay, show },
+        { label: 'Solde maximum', before: previous.maxBalance, after: row.maxBalance, show },
+      ]);
+      if (!detail) continue;
+      changed += 1;
+      const data = {
+        perTransaction: row.perTransaction,
+        perDay: row.perDay,
+        maxBalance: row.maxBalance,
+        updatedById: ctx.adminId,
+      };
+      await tx.kycLevelLimit.upsert({
+        where: { level_currency: { level: row.level, currency } },
+        update: data,
+        create: { level: row.level, currency, ...data },
+      });
+      await recordAudit(tx, ctx, {
+        action: 'LIMITS_UPDATED',
+        targetType: 'KYC_LIMIT',
+        targetId: `${row.level}:${currency}`,
+        targetLabel: `Niveau ${row.level} (${currency})`,
+        detail,
+        before: previous,
+        after: {
+          perTransaction: row.perTransaction,
+          perDay: row.perDay,
+          maxBalance: row.maxBalance,
+        },
+      });
+    }
+    return changed;
+  });
+}
+
+// ── Modules ───────────────────────────────────────────────────
+
+export async function setModuleEnabled(
+  key: string,
+  enabled: boolean,
+  ctx: RequestContext,
+): Promise<void> {
+  await prisma().$transaction(async (tx) => {
+    const mod = await tx.module.findUnique({ where: { key } });
+    if (!mod) throw AppError.notFound();
+    if (mod.enabled === enabled) return;
+    await tx.module.update({ where: { key }, data: { enabled, updatedById: ctx.adminId } });
+    await recordAudit(tx, ctx, {
+      action: 'MODULE_TOGGLED',
+      targetType: 'MODULE',
+      targetId: key,
+      targetLabel: mod.name,
+      detail: enabled ? 'Module activé' : 'Module désactivé',
+      before: { enabled: mod.enabled },
+      after: { enabled },
+    });
+  });
+}

@@ -23,6 +23,7 @@ tags:
   - name: Authentification
   - name: Rôles
   - name: Administrateurs
+  - name: Paramètres
   - name: Audit
   - name: Public
   - name: Documents
@@ -383,6 +384,142 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings:
+    get:
+      tags:
+        - Paramètres
+      summary: Devises, taux USD → CDF (avec les 10 dernières versions), frais, plafonds KYC et modules
+      description: Une section vaut null si le rôle n'a pas la permission « Voir » de l'écran correspondant.
+      x-permission: CURRENCIES:VIEW ou FEES:VIEW ou MODULES:VIEW
+      responses:
+        '200':
+          description: Paramètres
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+  /admin/settings/currencies/{code}:
+    put:
+      tags:
+        - Paramètres
+      summary: Active ou désactive une devise (la devise par défaut reste toujours active)
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - isActive
+              properties:
+                isActive:
+                  type: boolean
+      responses:
+        '204':
+          description: Devise mise à jour
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings/exchange-rates:
+    post:
+      tags:
+        - Paramètres
+      summary: Nouveau taux USD → CDF (ajouté à l'historique, jamais modifié)
+      description: Saisie manuelle uniquement pour l'instant (source API refusée). L'achat ne dépasse pas la vente.
+      x-permission: CURRENCIES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExchangeRateInput'
+      responses:
+        '204':
+          description: Taux enregistré (ou inchangé)
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/settings/fees:
+    put:
+      tags:
+        - Paramètres
+      summary: Grille de frais d'une devise (une nouvelle version par ligne modifiée)
+      x-permission: FEES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFeesInput'
+      responses:
+        '200':
+          description: Nombre de lignes modifiées
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangedCount'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings/limits:
+    put:
+      tags:
+        - Paramètres
+      summary: Plafonds KYC d'une devise (une ligne par niveau)
+      x-permission: FEES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLimitsInput'
+      responses:
+        '200':
+          description: Nombre de niveaux modifiés
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangedCount'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings/modules/{key}:
+    put:
+      tags:
+        - Paramètres
+      summary: Active ou désactive un module
+      x-permission: MODULES:EDIT
+      parameters:
+        - in: path
+          name: key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '204':
+          description: Module mis à jour
+        '404':
           $ref: '#/components/responses/Error'
   /admin/audit:
     get:
@@ -985,3 +1122,298 @@ components:
         - ACTIVE
         - INVITED
         - DISABLED
+    CurrencyCode:
+      type: string
+      enum:
+        - CDF
+        - USD
+    Decimal:
+      type: string
+      description: Nombre décimal en chaîne (« 2850.5 »). La virgule est acceptée en entrée.
+      example: '2850.5'
+    NullableDecimal:
+      type: string
+      nullable: true
+      description: Montant en chaîne décimale, ou null = à définir
+      example: '500'
+    ChangedCount:
+      type: object
+      required:
+        - changed
+      properties:
+        changed:
+          type: integer
+    Currency:
+      type: object
+      required:
+        - code
+        - name
+        - symbol
+        - isDefault
+        - isActive
+      properties:
+        code:
+          $ref: '#/components/schemas/CurrencyCode'
+        name:
+          type: string
+        symbol:
+          type: string
+        isDefault:
+          type: boolean
+        isActive:
+          type: boolean
+    ExchangeRate:
+      type: object
+      required:
+        - base
+        - quote
+        - buy
+        - sell
+        - source
+        - createdAt
+        - createdBy
+      properties:
+        base:
+          $ref: '#/components/schemas/CurrencyCode'
+        quote:
+          $ref: '#/components/schemas/CurrencyCode'
+        buy:
+          $ref: '#/components/schemas/Decimal'
+        sell:
+          $ref: '#/components/schemas/Decimal'
+        source:
+          type: string
+          enum:
+            - MANUAL
+            - API
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          nullable: true
+    FeeOperation:
+      type: string
+      enum:
+        - P2P_TRANSFER
+        - MERCHANT_PAYMENT
+        - MOBILE_MONEY_DEPOSIT
+        - MOBILE_MONEY_WITHDRAWAL
+        - AGENT_WITHDRAWAL
+        - CURRENCY_EXCHANGE
+        - BILL_PAYMENT
+        - AIRTIME
+    Fee:
+      type: object
+      required:
+        - operation
+        - currency
+        - fixed
+        - percent
+        - min
+        - max
+        - payer
+        - updatedAt
+        - updatedBy
+      properties:
+        operation:
+          $ref: '#/components/schemas/FeeOperation'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        fixed:
+          $ref: '#/components/schemas/NullableDecimal'
+        percent:
+          $ref: '#/components/schemas/NullableDecimal'
+        min:
+          $ref: '#/components/schemas/NullableDecimal'
+        max:
+          $ref: '#/components/schemas/NullableDecimal'
+        payer:
+          type: string
+          enum:
+            - SENDER
+            - MERCHANT
+            - CLIENT
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          nullable: true
+    KycLimit:
+      type: object
+      required:
+        - level
+        - currency
+        - perTransaction
+        - perDay
+        - maxBalance
+        - updatedAt
+        - updatedBy
+      properties:
+        level:
+          type: integer
+          enum:
+            - 0
+            - 1
+            - 2
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        perTransaction:
+          $ref: '#/components/schemas/NullableDecimal'
+        perDay:
+          $ref: '#/components/schemas/NullableDecimal'
+        maxBalance:
+          $ref: '#/components/schemas/NullableDecimal'
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          nullable: true
+    Module:
+      type: object
+      required:
+        - key
+        - name
+        - phase
+        - enabled
+        - updatedAt
+        - updatedBy
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        phase:
+          type: integer
+        enabled:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          nullable: true
+    Settings:
+      type: object
+      required:
+        - currencies
+        - exchangeRate
+        - fees
+        - limits
+        - modules
+      properties:
+        currencies:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Currency'
+        exchangeRate:
+          type: object
+          nullable: true
+          required:
+            - current
+            - history
+          properties:
+            current:
+              allOf:
+                - $ref: '#/components/schemas/ExchangeRate'
+              nullable: true
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExchangeRate'
+        fees:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Fee'
+        limits:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/KycLimit'
+        modules:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Module'
+    CreateExchangeRateInput:
+      type: object
+      required:
+        - buy
+        - sell
+      properties:
+        buy:
+          $ref: '#/components/schemas/Decimal'
+        sell:
+          $ref: '#/components/schemas/Decimal'
+        source:
+          type: string
+          enum:
+            - MANUAL
+          default: MANUAL
+    FeeRowInput:
+      type: object
+      required:
+        - operation
+        - fixed
+        - percent
+        - min
+        - max
+      properties:
+        operation:
+          $ref: '#/components/schemas/FeeOperation'
+        fixed:
+          $ref: '#/components/schemas/NullableDecimal'
+        percent:
+          $ref: '#/components/schemas/NullableDecimal'
+        min:
+          $ref: '#/components/schemas/NullableDecimal'
+        max:
+          $ref: '#/components/schemas/NullableDecimal'
+    UpdateFeesInput:
+      type: object
+      required:
+        - currency
+        - fees
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        fees:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeRowInput'
+    LimitRowInput:
+      type: object
+      required:
+        - level
+        - perTransaction
+        - perDay
+        - maxBalance
+      properties:
+        level:
+          type: integer
+          enum:
+            - 0
+            - 1
+            - 2
+        perTransaction:
+          $ref: '#/components/schemas/NullableDecimal'
+        perDay:
+          $ref: '#/components/schemas/NullableDecimal'
+        maxBalance:
+          $ref: '#/components/schemas/NullableDecimal'
+    UpdateLimitsInput:
+      type: object
+      required:
+        - currency
+        - limits
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/LimitRowInput'

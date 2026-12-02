@@ -8,6 +8,7 @@ import { authRoutes } from './modules/auth/auth.routes';
 import * as files from './modules/files/files.controller';
 import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
+import * as settings from './modules/settings/settings.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
 export function apiRoutes(): Router {
@@ -43,6 +44,26 @@ export function apiRoutes(): Router {
     requirePermission('ADMINS', 'EDIT'),
     admins.sendPasswordReset,
   );
+
+  // Paramètres (D3 : devises et taux, frais et plafonds KYC, modules ; D24)
+  admin.get(
+    '/settings',
+    requireAnyPermission(['CURRENCIES', 'VIEW'], ['FEES', 'VIEW'], ['MODULES', 'VIEW']),
+    settings.get,
+  );
+  admin.put(
+    '/settings/currencies/:code',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.updateCurrency,
+  );
+  admin.post(
+    '/settings/exchange-rates',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.createExchangeRate,
+  );
+  admin.put('/settings/fees', requirePermission('FEES', 'EDIT'), settings.updateFees);
+  admin.put('/settings/limits', requirePermission('FEES', 'EDIT'), settings.updateLimits);
+  admin.put('/settings/modules/:key', requirePermission('MODULES', 'EDIT'), settings.updateModule);
 
   admin.get('/audit', requirePermission('AUDIT', 'VIEW'), audit.list);
   admin.get('/audit/export.csv', requirePermission('AUDIT', 'VIEW'), audit.exportCsv);

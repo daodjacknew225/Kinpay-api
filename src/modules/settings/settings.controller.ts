@@ -1,0 +1,48 @@
+import {
+  createExchangeRateSchema,
+  currencyCodeSchema,
+  updateCurrencySchema,
+  updateFeesSchema,
+  updateLimitsSchema,
+  updateModuleSchema,
+} from '../../domain';
+import type { Request, Response } from 'express';
+import { AppError } from '../../lib/app-error';
+import { currentAdmin, param, parse, requestContext } from '../../lib/request';
+import * as service from './settings.service';
+
+export async function get(req: Request, res: Response): Promise<void> {
+  res.json(await service.getSettings(currentAdmin(req)));
+}
+
+export async function updateCurrency(req: Request, res: Response): Promise<void> {
+  const code = currencyCodeSchema.safeParse(param(req, 'code'));
+  if (!code.success) throw AppError.notFound();
+  const { isActive } = parse(updateCurrencySchema, req.body);
+  await service.setCurrencyActive(code.data, isActive, requestContext(req));
+  res.status(204).end();
+}
+
+export async function createExchangeRate(req: Request, res: Response): Promise<void> {
+  await service.createExchangeRate(parse(createExchangeRateSchema, req.body), requestContext(req));
+  res.status(204).end();
+}
+
+export async function updateFees(req: Request, res: Response): Promise<void> {
+  const changed = await service.updateFees(parse(updateFeesSchema, req.body), requestContext(req));
+  res.json({ changed });
+}
+
+export async function updateLimits(req: Request, res: Response): Promise<void> {
+  const changed = await service.updateLimits(
+    parse(updateLimitsSchema, req.body),
+    requestContext(req),
+  );
+  res.json({ changed });
+}
+
+export async function updateModule(req: Request, res: Response): Promise<void> {
+  const { enabled } = parse(updateModuleSchema, req.body);
+  await service.setModuleEnabled(param(req, 'key'), enabled, requestContext(req));
+  res.status(204).end();
+}

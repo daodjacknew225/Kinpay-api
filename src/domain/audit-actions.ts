@@ -42,6 +42,7 @@ export const AUDIT_ACTIONS = {
   KYC_INFO_REQUESTED: { type: 'KYC', label: 'Complément demandé' },
 
   // Paramètres (sprint 3)
+  CURRENCY_TOGGLED: { type: 'SETTINGS', label: 'Devise activée ou désactivée' },
   EXCHANGE_RATE_UPDATED: { type: 'SETTINGS', label: 'Taux modifié' },
   FEES_UPDATED: { type: 'SETTINGS', label: 'Frais modifiés' },
   LIMITS_UPDATED: { type: 'SETTINGS', label: 'Plafonds modifiés' },
