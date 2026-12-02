@@ -1,13 +1,17 @@
 import { Prisma } from '@prisma/client';
 import type { Fee, KycLevelLimit } from '@prisma/client';
 import {
+  DEFAULT_FEE_PAYER,
+  FEE_OPERATIONS,
   FEE_OPERATION_LABELS,
+  KYC_LEVELS,
   formatMoney,
   formatNumber,
   fullName,
   permissionKey,
 } from '../../domain';
 import type {
+  CreateCurrencyInput,
   CreateExchangeRateInput,
   CurrencyCode,
   CurrencyDto,
@@ -18,6 +22,7 @@ import type {
   KycLimitDto,
   ModuleDto,
   SettingsResponse,
+  UpdateCurrencyInput,
   UpdateFeesInput,
   UpdateLimitsInput,
 } from '../../domain';
@@ -45,8 +50,8 @@ function sameAmount(a: string | null, b: string | null): boolean {
   return new Prisma.Decimal(a).equals(b);
 }
 
-const money = (v: string | null, currency: CurrencyCode) =>
-  v === null ? '—' : formatMoney(v, currency);
+const money = (v: string | null, currency: CurrencyCode, symbol: string) =>
+  v === null ? '—' : formatMoney(v, currency, symbol);
 const percent = (v: string | null) => (v === null ? '—' : `${formatNumber(Number(v))} %`);
 const rate = (v: string) =>
   new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 }).format(Number(v));
@@ -91,10 +96,12 @@ async function currentFees(db: Db, currency?: CurrencyCode): Promise<Fee[]> {
   return [...latest.values()];
 }
 
-async function assertCurrencyActive(db: Db, code: CurrencyCode): Promise<void> {
+/** Devise active (sinon 404 ou CURRENCY_INACTIVE) ; renvoie son symbole pour le journal d'audit. */
+async function activeCurrencySymbol(db: Db, code: CurrencyCode): Promise<string> {
   const currency = await db.currency.findUnique({ where: { code } });
   if (!currency) throw AppError.notFound();
   if (!currency.isActive) throw AppError.conflict('CURRENCY_INACTIVE');
+  return currency.symbol;
 }
 
 // ── Lecture ───────────────────────────────────────────────────
@@ -193,27 +200,96 @@ export async function getSettings(actor: AuthenticatedAdmin): Promise<SettingsRe
 
 // ── Devises ───────────────────────────────────────────────────
 
-/** Active ou désactive une devise ; la devise par défaut (CDF) reste toujours active. */
-export async function setCurrencyActive(
+/**
+ * Ajoute une devise (D25), active d'emblée, avec sa grille de frais et ses plafonds KYC vides
+ * (« à définir »). Pas de taux de change pour les devises ajoutées.
+ */
+export async function createCurrency(
+  input: CreateCurrencyInput,
+  ctx: RequestContext,
+): Promise<void> {
+  await prisma().$transaction(async (tx) => {
+    if (await tx.currency.findUnique({ where: { code: input.code } })) {
+      throw AppError.conflict('CURRENCY_CODE_TAKEN');
+    }
+    await tx.currency.create({
+      data: { code: input.code, name: input.name, symbol: input.symbol, isActive: true },
+    });
+    await tx.fee.createMany({
+      data: FEE_OPERATIONS.map((operation) => ({
+        operation,
+        currency: input.code,
+        payer: DEFAULT_FEE_PAYER[operation],
+        updatedById: ctx.adminId,
+      })),
+    });
+    await tx.kycLevelLimit.createMany({
+      data: KYC_LEVELS.map((level) => ({ level, currency: input.code, updatedById: ctx.adminId })),
+    });
+    await recordAudit(tx, ctx, {
+      action: 'CURRENCY_CREATED',
+      targetType: 'CURRENCY',
+      targetId: input.code,
+      targetLabel: `${input.code} · ${input.name}`,
+      detail: `Symbole : ${input.symbol} · frais et plafonds à définir`,
+      after: { code: input.code, name: input.name, symbol: input.symbol, isActive: true },
+    });
+  });
+}
+
+/**
+ * Modifie le nom, le symbole ou l'état d'une devise. Le code ne change jamais ;
+ * la devise par défaut (CDF) reste toujours active. Aucune devise n'est supprimée (D25).
+ */
+export async function updateCurrency(
   code: CurrencyCode,
-  isActive: boolean,
+  input: UpdateCurrencyInput,
   ctx: RequestContext,
 ): Promise<void> {
   await prisma().$transaction(async (tx) => {
     const currency = await tx.currency.findUnique({ where: { code } });
     if (!currency) throw AppError.notFound();
-    if (currency.isActive === isActive) return;
-    if (currency.isDefault && !isActive) throw AppError.conflict('DEFAULT_CURRENCY_REQUIRED');
-    await tx.currency.update({ where: { code }, data: { isActive } });
-    await recordAudit(tx, ctx, {
-      action: 'CURRENCY_TOGGLED',
-      targetType: 'CURRENCY',
-      targetId: code,
-      targetLabel: `${code} · ${currency.name}`,
-      detail: isActive ? 'Devise activée' : 'Devise désactivée',
-      before: { isActive: currency.isActive },
-      after: { isActive },
+
+    const name = input.name ?? currency.name;
+    const symbol = input.symbol ?? currency.symbol;
+    const identityChanged = name !== currency.name || symbol !== currency.symbol;
+    const toggled = input.isActive !== undefined && input.isActive !== currency.isActive;
+    if (toggled && currency.isDefault && input.isActive === false) {
+      throw AppError.conflict('DEFAULT_CURRENCY_REQUIRED');
+    }
+    if (!identityChanged && !toggled) return;
+
+    await tx.currency.update({
+      where: { code },
+      data: { name, symbol, isActive: toggled ? input.isActive : undefined },
     });
+    const targetLabel = `${code} · ${name}`;
+    if (identityChanged) {
+      const parts = [
+        name !== currency.name ? `Nom : ${currency.name} → ${name}` : null,
+        symbol !== currency.symbol ? `Symbole : ${currency.symbol} → ${symbol}` : null,
+      ].filter(Boolean);
+      await recordAudit(tx, ctx, {
+        action: 'CURRENCY_UPDATED',
+        targetType: 'CURRENCY',
+        targetId: code,
+        targetLabel,
+        detail: parts.join(' · '),
+        before: { name: currency.name, symbol: currency.symbol },
+        after: { name, symbol },
+      });
+    }
+    if (toggled) {
+      await recordAudit(tx, ctx, {
+        action: 'CURRENCY_TOGGLED',
+        targetType: 'CURRENCY',
+        targetId: code,
+        targetLabel,
+        detail: input.isActive ? 'Devise activée' : 'Devise désactivée',
+        before: { isActive: currency.isActive },
+        after: { isActive: input.isActive },
+      });
+    }
   });
 }
 
@@ -275,7 +351,7 @@ export async function createExchangeRate(
 export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): Promise<number> {
   const { currency } = input;
   return prisma().$transaction(async (tx) => {
-    await assertCurrencyActive(tx, currency);
+    const symbol = await activeCurrencySymbol(tx, currency);
     const current = new Map((await currentFees(tx, currency)).map((f) => [f.operation, f]));
     let changed = 0;
     for (const row of input.fees) {
@@ -292,11 +368,21 @@ export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): P
           label: 'Fixe',
           before: previous.fixed,
           after: row.fixed,
-          show: (v) => money(v, currency),
+          show: (v) => money(v, currency, symbol),
         },
         { label: '%', before: previous.percent, after: row.percent, show: percent },
-        { label: 'Minimum', before: previous.min, after: row.min, show: (v) => money(v, currency) },
-        { label: 'Maximum', before: previous.max, after: row.max, show: (v) => money(v, currency) },
+        {
+          label: 'Minimum',
+          before: previous.min,
+          after: row.min,
+          show: (v) => money(v, currency, symbol),
+        },
+        {
+          label: 'Maximum',
+          before: previous.max,
+          after: row.max,
+          show: (v) => money(v, currency, symbol),
+        },
       ]);
       if (!detail) continue;
       changed += 1;
@@ -332,7 +418,7 @@ export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): P
 export async function updateLimits(input: UpdateLimitsInput, ctx: RequestContext): Promise<number> {
   const { currency } = input;
   return prisma().$transaction(async (tx) => {
-    await assertCurrencyActive(tx, currency);
+    const symbol = await activeCurrencySymbol(tx, currency);
     const rows = await tx.kycLevelLimit.findMany({ where: { currency } });
     const current = new Map<number, KycLevelLimit>(rows.map((l) => [l.level, l]));
     let changed = 0;
@@ -343,7 +429,7 @@ export async function updateLimits(input: UpdateLimitsInput, ctx: RequestContext
         perDay: dec(before?.perDay ?? null),
         maxBalance: dec(before?.maxBalance ?? null),
       };
-      const show = (v: string | null) => money(v, currency);
+      const show = (v: string | null) => money(v, currency, symbol);
       const detail = describeChanges([
         {
           label: 'Par transaction',

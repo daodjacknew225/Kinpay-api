@@ -207,3 +207,14 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Enregistrement** : un seul bouton « Enregistrer les modifications » ; une fenêtre de confirmation liste chaque ancienne et nouvelle valeur ; chaque changement est inscrit au journal d'audit (`EXCHANGE_RATE_UPDATED`, `FEES_UPDATED`, `LIMITS_UPDATED`, `MODULE_TOGGLED`, `CURRENCY_TOGGLED`). Quitter la page avec des modifications non enregistrées demande confirmation.
 - **Permissions** (D3) : devises et taux → `Devises et taux` ; frais et plafonds → `Frais et limites` ; modules → `Modules`. Sans « modifier », la section est en lecture seule ; sans « voir », elle n'est pas affichée.
 - Saisie à la française acceptée (« 2 850,5 ») ; montants échangés en chaînes décimales pour ne rien perdre en précision.
+
+## D25 — Gestion des devises (complète D24)
+
+- À la demande du porteur du projet (02/12/2026), les devises se gèrent depuis la carte « Devises » de `/admin/parametres` (permission `Devises et taux : modifier`) : **ajouter**, **modifier le nom et le symbole**, **activer / désactiver**.
+- **Ajout** : code ISO 4217 à 3 lettres (ex. EUR), fixé à la création ; nom et symbole. La devise est créée active, avec sa grille de frais (8 opérations, payeur par défaut) et ses plafonds KYC (niveaux 0 à 2) **à définir**.
+- **Pas de taux de change** pour les devises ajoutées : seul le taux USD → CDF existe.
+- **CDF reste la devise par défaut**, toujours active ; la devise par défaut n'est pas modifiable.
+- **Aucune suppression** : une devise se désactive seulement (historique des frais, plafonds et journal d'audit conservé). Désactivée, elle disparaît des sélecteurs de frais et de plafonds ; ses valeurs reviennent si elle est réactivée.
+- Les devises s'enregistrent tout de suite par leur propre fenêtre (l'ancienne valeur est affichée sous chaque champ modifié), indépendamment du bouton « Enregistrer les modifications » des taux, frais, plafonds et modules.
+- Journal d'audit : `CURRENCY_CREATED`, `CURRENCY_UPDATED`, `CURRENCY_TOGGLED`.
+- API : `POST /admin/settings/currencies`, `PATCH /admin/settings/currencies/:code` (remplace le `PUT` de D24).

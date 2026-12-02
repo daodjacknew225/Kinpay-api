@@ -1,4 +1,5 @@
 import {
+  createCurrencySchema,
   createExchangeRateSchema,
   currencyCodeSchema,
   updateCurrencySchema,
@@ -15,11 +16,19 @@ export async function get(req: Request, res: Response): Promise<void> {
   res.json(await service.getSettings(currentAdmin(req)));
 }
 
+export async function createCurrency(req: Request, res: Response): Promise<void> {
+  await service.createCurrency(parse(createCurrencySchema, req.body), requestContext(req));
+  res.status(201).end();
+}
+
 export async function updateCurrency(req: Request, res: Response): Promise<void> {
   const code = currencyCodeSchema.safeParse(param(req, 'code'));
   if (!code.success) throw AppError.notFound();
-  const { isActive } = parse(updateCurrencySchema, req.body);
-  await service.setCurrencyActive(code.data, isActive, requestContext(req));
+  await service.updateCurrency(
+    code.data,
+    parse(updateCurrencySchema, req.body),
+    requestContext(req),
+  );
   res.status(204).end();
 }
 

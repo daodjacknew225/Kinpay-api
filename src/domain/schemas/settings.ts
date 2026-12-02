@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CURRENCY_CODES, FEE_OPERATIONS, KYC_LEVELS } from '../enums';
+import { CURRENCY_CODE_PATTERN, FEE_OPERATIONS, KYC_LEVELS } from '../enums';
 
 /** Normalise une saisie décimale : « 2 850,50 » → « 2850.50 » ; nombre → chaîne ; vide → null. */
 function normalizeDecimal(value: unknown): unknown {
@@ -38,16 +38,45 @@ export const rateSchema = decimal(RATE, RATE_MESSAGE).refine((v) => Number(v) > 
   message: 'Le taux doit être supérieur à 0.',
 });
 
-export const currencyCodeSchema = z.enum(CURRENCY_CODES, { error: 'Devise inconnue.' });
+export const currencyCodeSchema = z
+  .string({ error: 'Le code de la devise est obligatoire.' })
+  .trim()
+  .toUpperCase()
+  .regex(CURRENCY_CODE_PATTERN, 'Code ISO à 3 lettres, par exemple EUR.');
+
+const currencyNameSchema = z
+  .string({ error: 'Le nom de la devise est obligatoire.' })
+  .trim()
+  .min(2, 'Le nom doit contenir au moins 2 caractères.')
+  .max(40, 'Le nom ne doit pas dépasser 40 caractères.');
+
+const currencySymbolSchema = z
+  .string({ error: 'Le symbole est obligatoire.' })
+  .trim()
+  .min(1, 'Le symbole est obligatoire.')
+  .max(5, 'Le symbole ne doit pas dépasser 5 caractères.');
+
+export const createCurrencySchema = z.object({
+  code: currencyCodeSchema,
+  name: currencyNameSchema,
+  symbol: currencySymbolSchema,
+});
+export type CreateCurrencyInput = z.infer<typeof createCurrencySchema>;
 
 /** Deux montants facultatifs : le premier ne dépasse pas le second. */
 function notAbove(low: string | null, high: string | null): boolean {
   return low === null || high === null || Number(low) <= Number(high);
 }
 
-export const updateCurrencySchema = z.object({
-  isActive: z.boolean({ error: 'Indiquez si la devise est active.' }),
-});
+export const updateCurrencySchema = z
+  .object({
+    name: currencyNameSchema.optional(),
+    symbol: currencySymbolSchema.optional(),
+    isActive: z.boolean({ error: 'Indiquez si la devise est active.' }).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Indiquez au moins un changement (nom, symbole ou état).',
+  });
 export type UpdateCurrencyInput = z.infer<typeof updateCurrencySchema>;
 
 export const createExchangeRateSchema = z

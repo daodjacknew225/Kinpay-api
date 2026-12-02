@@ -201,10 +201,75 @@ describe('Plafonds KYC', () => {
 });
 
 describe('Devises', () => {
+  it('ajoute une devise active, avec ses frais et plafonds à définir, sans taux', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const res = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ code: ' eur ', name: 'Euro', symbol: '€' });
+    expect(res.status).toBe(201);
+
+    const settings = await request(app).get('/api/admin/settings').set(auth);
+    expect(settings.body.currencies).toContainEqual({
+      code: 'EUR',
+      name: 'Euro',
+      symbol: '€',
+      isDefault: false,
+      isActive: true,
+    });
+    const eurFees = settings.body.fees.filter((f: { currency: string }) => f.currency === 'EUR');
+    expect(eurFees).toHaveLength(8);
+    expect(eurFees[0]).toMatchObject({ operation: 'P2P_TRANSFER', fixed: null, payer: 'SENDER' });
+    expect(
+      settings.body.limits.filter((l: { currency: string }) => l.currency === 'EUR'),
+    ).toHaveLength(3);
+    expect(await db.exchangeRate.count()).toBe(0);
+    expect(await auditCount({ action: 'CURRENCY_CREATED' })).toBe(1);
+
+    // Les frais de la nouvelle devise s'enregistrent avec son symbole
+    await request(app)
+      .put('/api/admin/settings/fees')
+      .set(auth)
+      .send({
+        currency: 'EUR',
+        fees: [{ operation: 'AIRTIME', fixed: '1', percent: null, min: null, max: null }],
+      })
+      .expect(200);
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'FEES_UPDATED' } });
+    expect(log.detail).toBe('Fixe : — → 1 €');
+  });
+
+  it('refuse un code déjà utilisé ou mal formé', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const send = (body: object) =>
+      request(app).post('/api/admin/settings/currencies').set(auth).send(body);
+    const taken = await send({ code: 'USD', name: 'Dollar', symbol: '$' });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error.code).toBe('CURRENCY_CODE_TAKEN');
+    const bad = await send({ code: 'EURO', name: 'Euro', symbol: '€' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.fields.code).toContain('3 lettres');
+    expect((await send({ code: 'GBP', name: '', symbol: '£' })).status).toBe(400);
+  });
+
+  it('modifie le nom et le symbole, jamais le code', async () => {
+    const { auth } = await loginAs('Super Admin');
+    await request(app)
+      .patch('/api/admin/settings/currencies/USD')
+      .set(auth)
+      .send({ name: 'Dollar US', symbol: 'US$', code: 'XXX' })
+      .expect(204);
+    const usd = await db.currency.findUniqueOrThrow({ where: { code: 'USD' } });
+    expect(usd).toMatchObject({ name: 'Dollar US', symbol: 'US$' });
+    expect(await db.currency.findUnique({ where: { code: 'XXX' } })).toBeNull();
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'CURRENCY_UPDATED' } });
+    expect(log.detail).toBe('Nom : Dollar américain → Dollar US · Symbole : $ → US$');
+  });
+
   it('désactive USD, bloque alors ses frais, et garde CDF toujours active', async () => {
     const { auth } = await loginAs('Super Admin');
     await request(app)
-      .put('/api/admin/settings/currencies/USD')
+      .patch('/api/admin/settings/currencies/USD')
       .set(auth)
       .send({ isActive: false })
       .expect(204);
@@ -221,20 +286,26 @@ describe('Devises', () => {
     expect(fees.body.error.code).toBe('CURRENCY_INACTIVE');
 
     const cdf = await request(app)
-      .put('/api/admin/settings/currencies/CDF')
+      .patch('/api/admin/settings/currencies/CDF')
       .set(auth)
       .send({ isActive: false });
     expect(cdf.status).toBe(409);
     expect(cdf.body.error.code).toBe('DEFAULT_CURRENCY_REQUIRED');
 
-    expect(
-      (
-        await request(app)
-          .put('/api/admin/settings/currencies/EUR')
-          .set(auth)
-          .send({ isActive: true })
-      ).status,
-    ).toBe(404);
+    const unknown = await request(app)
+      .patch('/api/admin/settings/currencies/EUR')
+      .set(auth)
+      .send({ isActive: true });
+    expect(unknown.status).toBe(404);
+  });
+
+  it('exige « Devises et taux : modifier » pour ajouter une devise', async () => {
+    const { auth } = await loginWithPermissions('Lecture devises', ['CURRENCIES:VIEW']);
+    const res = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ code: 'EUR', name: 'Euro', symbol: '€' });
+    expect(res.status).toBe(403);
   });
 });
 

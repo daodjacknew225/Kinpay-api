@@ -4,12 +4,13 @@
  */
 import {
   ALL_PERMISSIONS,
+  DEFAULT_FEE_PAYER,
   FEE_OPERATIONS,
   SITE_SETTING_KEYS,
   SUPER_ADMIN_ROLE_KEY,
   parsePermissionKey,
 } from '../src/domain';
-import type { FeeOperation, FeePayer, PermissionKey } from '../src/domain';
+import type { PermissionKey } from '../src/domain';
 import type { PrismaClient } from '@prisma/client';
 
 interface RoleSeed {
@@ -97,17 +98,6 @@ export const SEED_MODULES = [
   { key: 'customer-support', name: 'Support client', phase: 6 },
 ] as const;
 
-const FEE_PAYER_BY_OPERATION: Record<FeeOperation, FeePayer> = {
-  P2P_TRANSFER: 'SENDER',
-  MERCHANT_PAYMENT: 'MERCHANT',
-  MOBILE_MONEY_DEPOSIT: 'CLIENT',
-  MOBILE_MONEY_WITHDRAWAL: 'CLIENT',
-  AGENT_WITHDRAWAL: 'CLIENT',
-  CURRENCY_EXCHANGE: 'CLIENT',
-  BILL_PAYMENT: 'CLIENT',
-  AIRTIME: 'CLIENT',
-};
-
 export async function seedBase(db: PrismaClient): Promise<void> {
   // Permissions : 11 écrans × 4 actions
   for (const p of ALL_PERMISSIONS) {
@@ -178,7 +168,7 @@ export async function seedBase(db: PrismaClient): Promise<void> {
       const exists = await db.fee.findFirst({ where: { operation, currency } });
       if (!exists) {
         await db.fee.create({
-          data: { operation, currency, payer: FEE_PAYER_BY_OPERATION[operation] },
+          data: { operation, currency, payer: DEFAULT_FEE_PAYER[operation] },
         });
       }
     }

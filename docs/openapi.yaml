@@ -399,11 +399,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Settings'
-  /admin/settings/currencies/{code}:
-    put:
+  /admin/settings/currencies:
+    post:
       tags:
         - Paramètres
-      summary: Active ou désactive une devise (la devise par défaut reste toujours active)
+      summary: Ajoute une devise (active, frais et plafonds KYC à définir, sans taux de change)
+      x-permission: CURRENCIES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCurrencyInput'
+      responses:
+        '201':
+          description: Devise ajoutée
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings/currencies/{code}:
+    patch:
+      tags:
+        - Paramètres
+      summary: Modifie le nom, le symbole ou l'état d'une devise (le code ne change pas)
+      description: La devise par défaut (CDF) reste toujours active. Une devise n'est jamais supprimée.
       x-permission: CURRENCIES:EDIT
       parameters:
         - in: path
@@ -416,15 +436,12 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-                - isActive
-              properties:
-                isActive:
-                  type: boolean
+              $ref: '#/components/schemas/UpdateCurrencyInput'
       responses:
         '204':
           description: Devise mise à jour
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/Error'
         '409':
@@ -1124,9 +1141,9 @@ components:
         - DISABLED
     CurrencyCode:
       type: string
-      enum:
-        - CDF
-        - USD
+      pattern: ^[A-Z]{3}$
+      description: Code ISO 4217 à 3 lettres (CDF, USD, EUR…)
+      example: CDF
     Decimal:
       type: string
       description: Nombre décimal en chaîne (« 2850.5 »). La virgule est acceptée en entrée.
@@ -1417,3 +1434,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LimitRowInput'
+    CreateCurrencyInput:
+      type: object
+      required:
+        - code
+        - name
+        - symbol
+      properties:
+        code:
+          $ref: '#/components/schemas/CurrencyCode'
+        name:
+          type: string
+          minLength: 2
+          maxLength: 40
+        symbol:
+          type: string
+          minLength: 1
+          maxLength: 5
+    UpdateCurrencyInput:
+      type: object
+      description: Au moins un champ
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 40
+        symbol:
+          type: string
+          minLength: 1
+          maxLength: 5
+        isActive:
+          type: boolean

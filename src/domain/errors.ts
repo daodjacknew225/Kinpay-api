@@ -32,6 +32,7 @@ export const ERROR_MESSAGES = {
   ADMIN_NOT_LOCKED: "Ce compte n'est pas bloqué.",
   SELF_PASSWORD_RESET:
     'Pour votre propre compte, utilisez « Changer mon mot de passe » dans le menu.',
+  CURRENCY_CODE_TAKEN: 'Cette devise existe déjà.',
   DEFAULT_CURRENCY_REQUIRED: 'La devise par défaut ne peut pas être désactivée.',
   CURRENCY_INACTIVE:
     'Cette devise est désactivée : réactivez-la pour modifier ses frais et ses plafonds.',

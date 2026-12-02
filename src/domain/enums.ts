@@ -127,6 +127,17 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
 
 export const FEE_PAYERS = ['SENDER', 'MERCHANT', 'CLIENT'] as const;
 export type FeePayer = (typeof FEE_PAYERS)[number];
+/** Qui paie les frais de chaque opération (identique pour toutes les devises). */
+export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
+  P2P_TRANSFER: 'SENDER',
+  MERCHANT_PAYMENT: 'MERCHANT',
+  MOBILE_MONEY_DEPOSIT: 'CLIENT',
+  MOBILE_MONEY_WITHDRAWAL: 'CLIENT',
+  AGENT_WITHDRAWAL: 'CLIENT',
+  CURRENCY_EXCHANGE: 'CLIENT',
+  BILL_PAYMENT: 'CLIENT',
+  AIRTIME: 'CLIENT',
+};
 export const FEE_PAYER_LABELS: Record<FeePayer, string> = {
   SENDER: 'Expéditeur',
   MERCHANT: 'Marchand',
@@ -143,8 +154,11 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   ROLES: 'Rôles',
 };
 
-export const CURRENCY_CODES = ['CDF', 'USD'] as const;
-export type CurrencyCode = (typeof CURRENCY_CODES)[number];
+/** Devise par défaut : toujours active, monnaie de référence (D24, D25). */
+export const DEFAULT_CURRENCY = 'CDF';
+/** Code ISO 4217 à 3 lettres (« CDF », « USD », « EUR »…) : les devises se gèrent dans la console (D25). */
+export type CurrencyCode = string;
+export const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
 
 export const SITE_SETTING_KEYS = [
   'PRICING_GRID',

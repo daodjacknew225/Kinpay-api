@@ -51,7 +51,12 @@ export function apiRoutes(): Router {
     requireAnyPermission(['CURRENCIES', 'VIEW'], ['FEES', 'VIEW'], ['MODULES', 'VIEW']),
     settings.get,
   );
-  admin.put(
+  admin.post(
+    '/settings/currencies',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.createCurrency,
+  );
+  admin.patch(
     '/settings/currencies/:code',
     requirePermission('CURRENCIES', 'EDIT'),
     settings.updateCurrency,

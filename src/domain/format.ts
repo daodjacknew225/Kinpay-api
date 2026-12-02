@@ -118,9 +118,9 @@ export function formatNumber(value: number): string {
   return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 }).format(value);
 }
 
-/** Montant : 25000 CDF → « 25 000 FC » ; 1230 USD → « 1 230 $ ». */
-export function formatMoney(value: number | string, currency: 'CDF' | 'USD'): string {
+/** Montant : 25000 CDF → « 25 000 FC » ; 1230 USD → « 1 230 $ » ; autre devise : son symbole, sinon son code. */
+export function formatMoney(value: number | string, currency: string, symbol?: string): string {
   const n = typeof value === 'string' ? Number(value) : value;
-  const symbol = currency === 'CDF' ? 'FC' : '$';
-  return `${formatNumber(n)} ${symbol}`;
+  const sign = symbol ?? (currency === 'CDF' ? 'FC' : currency === 'USD' ? '$' : currency);
+  return `${formatNumber(n)} ${sign}`;
 }
