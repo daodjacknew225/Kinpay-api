@@ -230,3 +230,10 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
   - **Fenêtres** : habillage commun (en-tête avec pastille, bouton fermer, pied gris, animation, fond flouté).
   - **Écrans à venir** et **accès limité** : état vide illustré.
 - **Pages de connexion** (connexion, mot de passe oublié, nouveau mot de passe, changement de mot de passe) : même finition, ajoutée dans un second temps à la demande du porteur du projet (02/12/2026) — panneau bleu nuit en dégradé avec trois garanties illustrées, carte de formulaire avec pastille cadenas, mêmes champs et boutons que la console (`styles/_console.scss`, portée `.auth`).
+
+## D27 — Écran « Devises » (remplace l'écran à sections de D24)
+
+- À la demande du porteur du projet (02/12/2026), l'entrée du menu devient **« Devises »** et l'écran `/admin/parametres` n'affiche plus que **la liste des devises, en cartes** (code, nom, symbole, état ; carte « Ajouter une devise » ; bouton « Modifier » par carte). Permission : `Devises et taux`.
+- **Retirés de l'écran pour l'instant** (en attendant que le porteur du projet précise où les placer) : taux de change USD → CDF, grille de frais, plafonds KYC et modules ; l'entrée « Modules » du menu est retirée.
+- L'API, les données et le journal d'audit de ces réglages sont **conservés** (routes `/admin/settings/exchange-rates`, `/fees`, `/limits`, `/modules/:key`) : ils pourront être rebranchés sans perte. Le code front retiré reste dans l'historique Git.
+- Règles des devises inchangées (D25).
