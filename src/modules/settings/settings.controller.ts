@@ -16,6 +16,20 @@ export async function get(req: Request, res: Response): Promise<void> {
   res.json(await service.getSettings(currentAdmin(req)));
 }
 
+function codeParam(req: Request): string {
+  const code = currencyCodeSchema.safeParse(param(req, 'code'));
+  if (!code.success) throw AppError.notFound();
+  return code.data;
+}
+
+export async function currencyDetail(req: Request, res: Response): Promise<void> {
+  res.json(await service.getCurrencyDetail(codeParam(req), currentAdmin(req)));
+}
+
+export async function marketRate(req: Request, res: Response): Promise<void> {
+  res.json(await service.getMarketRate(codeParam(req)));
+}
+
 export async function createCurrency(req: Request, res: Response): Promise<void> {
   await service.createCurrency(parse(createCurrencySchema, req.body), requestContext(req));
   res.status(201).end();

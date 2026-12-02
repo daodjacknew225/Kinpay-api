@@ -79,20 +79,15 @@ export const updateCurrencySchema = z
   });
 export type UpdateCurrencyInput = z.infer<typeof updateCurrencySchema>;
 
+/** Nouveau taux « 1 base → CDF » ; source API = valeurs reprises du taux du marché (D28). */
 export const createExchangeRateSchema = z
   .object({
+    base: currencyCodeSchema,
     buy: rateSchema,
     sell: rateSchema,
     source: z.enum(['MANUAL', 'API']).default('MANUAL'),
   })
   .superRefine((v, ctx) => {
-    if (v.source === 'API') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['source'],
-        message: "L'API de taux n'est pas encore disponible : saisissez le taux manuellement.",
-      });
-    }
     if (Number(v.buy) > Number(v.sell)) {
       ctx.addIssue({
         code: 'custom',

@@ -419,6 +419,29 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
   /admin/settings/currencies/{code}:
+    get:
+      tags:
+        - Paramètres
+      summary: Détail d'une devise (taux vers CDF et historique, frais, plafonds KYC)
+      description: >
+        rate vaut null pour la devise de référence ; fees et limits valent null sans la permission
+        FEES:VIEW.
+      x-permission: CURRENCIES:VIEW
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      responses:
+        '200':
+          description: Devise
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrencyDetail'
+        '404':
+          $ref: '#/components/responses/Error'
     patch:
       tags:
         - Paramètres
@@ -446,12 +469,37 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/settings/currencies/{code}/market-rate:
+    get:
+      tags:
+        - Paramètres
+      summary: Taux du marché 1 {code} → CDF (ExchangeRate-API, mis à jour chaque jour, cache 1 h)
+      x-permission: CURRENCIES:VIEW
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      responses:
+        '200':
+          description: Taux du marché
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketRate'
+        '400':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
   /admin/settings/exchange-rates:
     post:
       tags:
         - Paramètres
-      summary: Nouveau taux USD → CDF (ajouté à l'historique, jamais modifié)
-      description: Saisie manuelle uniquement pour l'instant (source API refusée). L'achat ne dépasse pas la vente.
+      summary: Nouveau taux « 1 base → CDF » (ajouté à l'historique, jamais modifié)
+      description: >
+        Toute devise active sauf la devise de référence (CDF). L'achat ne dépasse pas la vente.
+        source API = valeurs reprises du taux du marché.
       x-permission: CURRENCIES:EDIT
       requestBody:
         required: true
@@ -1359,9 +1407,12 @@ components:
     CreateExchangeRateInput:
       type: object
       required:
+        - base
         - buy
         - sell
       properties:
+        base:
+          $ref: '#/components/schemas/CurrencyCode'
         buy:
           $ref: '#/components/schemas/Decimal'
         sell:
@@ -1370,6 +1421,7 @@ components:
           type: string
           enum:
             - MANUAL
+            - API
           default: MANUAL
     FeeRowInput:
       type: object
@@ -1465,3 +1517,65 @@ components:
           maxLength: 5
         isActive:
           type: boolean
+    MarketRate:
+      type: object
+      required:
+        - base
+        - quote
+        - rate
+        - providerUpdatedAt
+        - provider
+        - providerUrl
+      properties:
+        base:
+          $ref: '#/components/schemas/CurrencyCode'
+        quote:
+          $ref: '#/components/schemas/CurrencyCode'
+        rate:
+          $ref: '#/components/schemas/Decimal'
+        providerUpdatedAt:
+          type: string
+          format: date-time
+        provider:
+          type: string
+          example: ExchangeRate-API
+        providerUrl:
+          type: string
+    CurrencyDetail:
+      type: object
+      required:
+        - currency
+        - isReference
+        - rate
+        - fees
+        - limits
+      properties:
+        currency:
+          $ref: '#/components/schemas/Currency'
+        isReference:
+          type: boolean
+        rate:
+          type: object
+          nullable: true
+          required:
+            - current
+            - history
+          properties:
+            current:
+              allOf:
+                - $ref: '#/components/schemas/ExchangeRate'
+              nullable: true
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExchangeRate'
+        fees:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Fee'
+        limits:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/KycLimit'

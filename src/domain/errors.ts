@@ -32,6 +32,10 @@ export const ERROR_MESSAGES = {
   ADMIN_NOT_LOCKED: "Ce compte n'est pas bloqué.",
   SELF_PASSWORD_RESET:
     'Pour votre propre compte, utilisez « Changer mon mot de passe » dans le menu.',
+  MARKET_RATE_UNAVAILABLE:
+    'Le taux du marché est indisponible pour le moment. Saisissez le taux manuellement.',
+  REFERENCE_CURRENCY_RATE:
+    'CDF est la devise de référence : les taux des autres devises sont exprimés en CDF.',
   CURRENCY_CODE_TAKEN: 'Cette devise existe déjà.',
   DEFAULT_CURRENCY_REQUIRED: 'La devise par défaut ne peut pas être désactivée.',
   CURRENCY_INACTIVE:

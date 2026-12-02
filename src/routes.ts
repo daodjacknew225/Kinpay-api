@@ -56,6 +56,16 @@ export function apiRoutes(): Router {
     requirePermission('CURRENCIES', 'EDIT'),
     settings.createCurrency,
   );
+  admin.get(
+    '/settings/currencies/:code',
+    requirePermission('CURRENCIES', 'VIEW'),
+    settings.currencyDetail,
+  );
+  admin.get(
+    '/settings/currencies/:code/market-rate',
+    requirePermission('CURRENCIES', 'VIEW'),
+    settings.marketRate,
+  );
   admin.patch(
     '/settings/currencies/:code',
     requirePermission('CURRENCIES', 'EDIT'),

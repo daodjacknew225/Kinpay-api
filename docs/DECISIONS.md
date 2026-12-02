@@ -237,3 +237,11 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Retirés de l'écran pour l'instant** (en attendant que le porteur du projet précise où les placer) : taux de change USD → CDF, grille de frais, plafonds KYC et modules ; l'entrée « Modules » du menu est retirée.
 - L'API, les données et le journal d'audit de ces réglages sont **conservés** (routes `/admin/settings/exchange-rates`, `/fees`, `/limits`, `/modules/:key`) : ils pourront être rebranchés sans perte. Le code front retiré reste dans l'historique Git.
 - Règles des devises inchangées (D25).
+
+## D28 — Options des devises et taux du marché
+
+- À la demande du porteur du projet (02/12/2026), chaque carte de l'écran « Devises » (D27) porte un **interrupteur Activer / Désactiver** (CDF verrouillé ; la désactivation demande confirmation) et trois **options** : **Modifier** (nom, symbole), **Taux & Frais** et **Plafonds KYC**. Pour une devise désactivée, seule « Modifier » reste disponible.
+- **Taux & Frais** (grande fenêtre) : taux « 1 XXX → CDF » (achat, vente, historique des 10 dernières valeurs) et grille des 8 frais de la devise ; récapitulatif avant → après avant d'enregistrer. CDF, devise de référence, n'a pas de taux (frais seulement). **Chaque devise a désormais son taux vers CDF** (remplace « pas de taux pour les devises ajoutées » de D25).
+- **Taux du marché** : à la demande du porteur du projet, l'API **ExchangeRate-API** (https://www.exchangerate-api.com, accès libre sans clé, mis à jour une fois par jour, CDF disponible) fournit le cours moyen ; l'API KinPay l'interroge (`GET /admin/settings/currencies/:code/market-rate`, cache 1 h, adresse configurable `RATE_API_URL`) et la console propose « Utiliser ce taux » pour préremplir achat et vente. La source est citée à l'écran, comme l'exigent les conditions du fournisseur. Les taux repris du marché sont enregistrés avec la source `API` (« taux du marché » au journal d'audit). En cas d'indisponibilité, la saisie manuelle reste possible (`MARKET_RATE_UNAVAILABLE`).
+- **Plafonds KYC** (fenêtre) : niveaux 0 à 2 de la devise, avec le même récapitulatif.
+- API : `GET /admin/settings/currencies/:code` (détail : taux, frais, plafonds) ; `POST /admin/settings/exchange-rates` prend désormais `base` (devise) et accepte la source `API`.

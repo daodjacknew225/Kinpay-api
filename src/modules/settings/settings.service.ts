@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
-import type { Fee, KycLevelLimit } from '@prisma/client';
+import type { Currency, ExchangeRate, Fee, KycLevelLimit } from '@prisma/client';
 import {
+  DEFAULT_CURRENCY,
   DEFAULT_FEE_PAYER,
   FEE_OPERATIONS,
   FEE_OPERATION_LABELS,
@@ -14,12 +15,14 @@ import type {
   CreateCurrencyInput,
   CreateExchangeRateInput,
   CurrencyCode,
+  CurrencyDetailDto,
   CurrencyDto,
   ExchangeRateDto,
   FeeDto,
   FeeOperation,
   KycLevel,
   KycLimitDto,
+  MarketRateDto,
   ModuleDto,
   SettingsResponse,
   UpdateCurrencyInput,
@@ -27,6 +30,7 @@ import type {
   UpdateLimitsInput,
 } from '../../domain';
 import { AppError } from '../../lib/app-error';
+import { marketRate } from '../../lib/market-rates';
 import { prisma } from '../../lib/prisma';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
@@ -34,8 +38,9 @@ import type { AuthenticatedAdmin } from '../../types/express';
 import { recordAudit } from '../audit/audit.service';
 
 /** Taux affiché et modifié dans la console : 1 USD → CDF. */
+/** Taux affiché par GET /admin/settings (historique de D24) ; chaque devise a le sien (D28). */
 const RATE_BASE: CurrencyCode = 'USD';
-const RATE_QUOTE: CurrencyCode = 'CDF';
+const RATE_QUOTE: CurrencyCode = DEFAULT_CURRENCY;
 const RATE_HISTORY_SIZE = 10;
 
 type Db = ReturnType<typeof prisma> | Tx;
@@ -104,6 +109,58 @@ async function activeCurrencySymbol(db: Db, code: CurrencyCode): Promise<string>
   return currency.symbol;
 }
 
+type AuthorOf = (id: string | null) => string | null;
+
+function toRateDto(r: ExchangeRate, by: AuthorOf): ExchangeRateDto {
+  return {
+    base: r.base,
+    quote: r.quote,
+    buy: r.buy.toString(),
+    sell: r.sell.toString(),
+    source: r.source,
+    createdAt: r.createdAt.toISOString(),
+    createdBy: by(r.createdById),
+  };
+}
+
+const OPERATION_ORDER = Object.keys(FEE_OPERATION_LABELS);
+
+function toFeeDto(f: Fee, by: AuthorOf): FeeDto {
+  return {
+    operation: f.operation,
+    currency: f.currency,
+    fixed: dec(f.fixed),
+    percent: dec(f.percent),
+    min: dec(f.min),
+    max: dec(f.max),
+    payer: f.payer,
+    updatedAt: f.updatedAt.toISOString(),
+    updatedBy: by(f.updatedById),
+  };
+}
+
+function toLimitDto(l: KycLevelLimit, by: AuthorOf): KycLimitDto {
+  return {
+    level: l.level as KycLevel,
+    currency: l.currency,
+    perTransaction: dec(l.perTransaction),
+    perDay: dec(l.perDay),
+    maxBalance: dec(l.maxBalance),
+    updatedAt: l.updatedAt.toISOString(),
+    updatedBy: by(l.updatedById),
+  };
+}
+
+function toCurrencyDto(c: Currency): CurrencyDto {
+  return {
+    code: c.code,
+    name: c.name,
+    symbol: c.symbol,
+    isDefault: c.isDefault,
+    isActive: c.isActive,
+  };
+}
+
 // ── Lecture ───────────────────────────────────────────────────
 
 export async function getSettings(actor: AuthenticatedAdmin): Promise<SettingsResponse> {
@@ -135,57 +192,21 @@ export async function getSettings(actor: AuthenticatedAdmin): Promise<SettingsRe
     ...(limits ?? []).map((l) => l.updatedById),
     ...(modules ?? []).map((m) => m.updatedById),
   ]);
-  const by = (id: string | null) => (id ? (names.get(id) ?? null) : null);
+  const by: AuthorOf = (id) => (id ? (names.get(id) ?? null) : null);
+  const rateDtos = (rates ?? []).map((r) => toRateDto(r, by));
 
-  const rateDtos: ExchangeRateDto[] = (rates ?? []).map((r) => ({
-    base: r.base as CurrencyCode,
-    quote: r.quote as CurrencyCode,
-    buy: r.buy.toString(),
-    sell: r.sell.toString(),
-    source: r.source,
-    createdAt: r.createdAt.toISOString(),
-    createdBy: by(r.createdById),
-  }));
-
-  const operationOrder = Object.keys(FEE_OPERATION_LABELS);
   return {
-    currencies:
-      currencies?.map((c): CurrencyDto => ({
-        code: c.code as CurrencyCode,
-        name: c.name,
-        symbol: c.symbol,
-        isDefault: c.isDefault,
-        isActive: c.isActive,
-      })) ?? null,
+    currencies: currencies?.map(toCurrencyDto) ?? null,
     exchangeRate: rates ? { current: rateDtos[0] ?? null, history: rateDtos } : null,
     fees:
       fees
         ?.sort(
           (a, b) =>
             a.currency.localeCompare(b.currency) ||
-            operationOrder.indexOf(a.operation) - operationOrder.indexOf(b.operation),
+            OPERATION_ORDER.indexOf(a.operation) - OPERATION_ORDER.indexOf(b.operation),
         )
-        .map((f): FeeDto => ({
-          operation: f.operation,
-          currency: f.currency as CurrencyCode,
-          fixed: dec(f.fixed),
-          percent: dec(f.percent),
-          min: dec(f.min),
-          max: dec(f.max),
-          payer: f.payer,
-          updatedAt: f.updatedAt.toISOString(),
-          updatedBy: by(f.updatedById),
-        })) ?? null,
-    limits:
-      limits?.map((l): KycLimitDto => ({
-        level: l.level as KycLevel,
-        currency: l.currency as CurrencyCode,
-        perTransaction: dec(l.perTransaction),
-        perDay: dec(l.perDay),
-        maxBalance: dec(l.maxBalance),
-        updatedAt: l.updatedAt.toISOString(),
-        updatedBy: by(l.updatedById),
-      })) ?? null,
+        .map((f) => toFeeDto(f, by)) ?? null,
+    limits: limits?.map((l) => toLimitDto(l, by)) ?? null,
     modules:
       modules?.map((m): ModuleDto => ({
         key: m.key,
@@ -196,6 +217,60 @@ export async function getSettings(actor: AuthenticatedAdmin): Promise<SettingsRe
         updatedBy: by(m.updatedById),
       })) ?? null,
   };
+}
+
+/** Une devise avec son taux vers CDF (et son historique), ses frais et ses plafonds KYC (D28). */
+export async function getCurrencyDetail(
+  code: CurrencyCode,
+  actor: AuthenticatedAdmin,
+): Promise<CurrencyDetailDto> {
+  const db = prisma();
+  const currency = await db.currency.findUnique({ where: { code } });
+  if (!currency) throw AppError.notFound();
+  const isReference = currency.isDefault;
+  const canFees = actor.permissions.has(permissionKey('FEES', 'VIEW'));
+
+  const [rates, fees, limits] = await Promise.all([
+    isReference
+      ? null
+      : db.exchangeRate.findMany({
+          where: { base: code, quote: DEFAULT_CURRENCY },
+          orderBy: { createdAt: 'desc' },
+          take: RATE_HISTORY_SIZE,
+        }),
+    canFees ? currentFees(db, code) : null,
+    canFees
+      ? db.kycLevelLimit.findMany({ where: { currency: code }, orderBy: { level: 'asc' } })
+      : null,
+  ]);
+  const names = await authorNames(db, [
+    ...(rates ?? []).map((r) => r.createdById),
+    ...(fees ?? []).map((f) => f.updatedById),
+    ...(limits ?? []).map((l) => l.updatedById),
+  ]);
+  const by: AuthorOf = (id) => (id ? (names.get(id) ?? null) : null);
+  const history = (rates ?? []).map((r) => toRateDto(r, by));
+
+  return {
+    currency: toCurrencyDto(currency),
+    isReference,
+    rate: rates ? { current: history[0] ?? null, history } : null,
+    fees:
+      fees
+        ?.sort(
+          (a, b) => OPERATION_ORDER.indexOf(a.operation) - OPERATION_ORDER.indexOf(b.operation),
+        )
+        .map((f) => toFeeDto(f, by)) ?? null,
+    limits: limits?.map((l) => toLimitDto(l, by)) ?? null,
+  };
+}
+
+/** Taux du marché 1 code → CDF (D28), pour préremplir la saisie. */
+export async function getMarketRate(code: CurrencyCode): Promise<MarketRateDto> {
+  const currency = await prisma().currency.findUnique({ where: { code } });
+  if (!currency) throw AppError.notFound();
+  if (currency.isDefault) throw AppError.badRequest('REFERENCE_CURRENCY_RATE');
+  return marketRate(code, DEFAULT_CURRENCY);
 }
 
 // ── Devises ───────────────────────────────────────────────────
@@ -295,14 +370,24 @@ export async function updateCurrency(
 
 // ── Taux de change ────────────────────────────────────────────
 
-/** Nouveau taux USD → CDF : une ligne de plus dans l'historique (D4), jamais de modification. */
+/**
+ * Nouveau taux « 1 base → CDF » : une ligne de plus dans l'historique (D4), jamais de modification.
+ * La devise de référence n'a pas de taux ; une devise désactivée ne se modifie pas.
+ */
 export async function createExchangeRate(
   input: CreateExchangeRateInput,
   ctx: RequestContext,
 ): Promise<void> {
+  const base = input.base;
+  const quote = DEFAULT_CURRENCY;
   await prisma().$transaction(async (tx) => {
+    const currency = await tx.currency.findUnique({ where: { code: base } });
+    if (!currency) throw AppError.notFound();
+    if (currency.isDefault) throw AppError.badRequest('REFERENCE_CURRENCY_RATE');
+    if (!currency.isActive) throw AppError.conflict('CURRENCY_INACTIVE');
+
     const previous = await tx.exchangeRate.findFirst({
-      where: { base: RATE_BASE, quote: RATE_QUOTE },
+      where: { base, quote },
       orderBy: { createdAt: 'desc' },
     });
     if (
@@ -315,8 +400,8 @@ export async function createExchangeRate(
     }
     const created = await tx.exchangeRate.create({
       data: {
-        base: RATE_BASE,
-        quote: RATE_QUOTE,
+        base,
+        quote,
         buy: input.buy,
         sell: input.sell,
         source: input.source,
@@ -331,10 +416,10 @@ export async function createExchangeRate(
       action: 'EXCHANGE_RATE_UPDATED',
       targetType: 'EXCHANGE_RATE',
       targetId: created.id,
-      targetLabel: `1 ${RATE_BASE} → ${RATE_QUOTE}`,
+      targetLabel: `1 ${base} → ${quote}`,
       detail: `Achat : ${before ? rate(before.buy) : '—'} → ${rate(after.buy)} · Vente : ${
         before ? rate(before.sell) : '—'
-      } → ${rate(after.sell)}`,
+      } → ${rate(after.sell)}${input.source === 'API' ? ' · taux du marché' : ''}`,
       before: before ?? undefined,
       after,
     });

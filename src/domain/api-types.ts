@@ -148,6 +148,30 @@ export interface ModuleDto {
   updatedBy: string | null;
 }
 
+/** Taux du marché (ExchangeRate-API, D28) : 1 base = rate quote. */
+export interface MarketRateDto {
+  base: CurrencyCode;
+  quote: CurrencyCode;
+  rate: string;
+  providerUpdatedAt: string;
+  provider: string;
+  providerUrl: string;
+}
+
+/**
+ * GET /admin/settings/currencies/:code — tout ce qui concerne une devise (fenêtres « Taux & Frais »
+ * et « Plafonds KYC »). rate vaut null pour la devise de référence ; fees et limits valent null
+ * sans la permission « Frais et limites : voir ».
+ */
+export interface CurrencyDetailDto {
+  currency: CurrencyDto;
+  /** Devise de référence (CDF) : pas de taux. */
+  isReference: boolean;
+  rate: { current: ExchangeRateDto | null; history: ExchangeRateDto[] } | null;
+  fees: FeeDto[] | null;
+  limits: KycLimitDto[] | null;
+}
+
 /** GET /admin/settings — une section vaut null si le rôle n'a pas la permission « Voir » correspondante. */
 export interface SettingsResponse {
   /** Devises et taux : écran CURRENCIES. */

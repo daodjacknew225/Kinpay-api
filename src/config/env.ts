@@ -33,6 +33,9 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_FROM: z.string().min(1),
+
+  // Taux du marché (D28) : ExchangeRate-API, accès libre sans clé
+  RATE_API_URL: z.url().default('https://open.er-api.com/v6/latest'),
 });
 
 export type Env = z.infer<typeof schema>;

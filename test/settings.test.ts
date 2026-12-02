@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { clearMarketRateCache } from '../src/lib/market-rates';
 import { disconnectPrisma } from '../src/lib/prisma';
 import { app, auditCount, db, loginAs, resetDb } from './helpers';
 
@@ -61,7 +62,7 @@ describe('Taux de change', () => {
     const res = await request(app)
       .post('/api/admin/settings/exchange-rates')
       .set(auth)
-      .send({ buy: '2 850,5', sell: '2900' });
+      .send({ base: 'USD', buy: '2 850,5', sell: '2900' });
     expect(res.status).toBe(204);
 
     const settings = await request(app).get('/api/admin/settings').set(auth);
@@ -79,34 +80,66 @@ describe('Taux de change', () => {
     await request(app)
       .post('/api/admin/settings/exchange-rates')
       .set(auth)
-      .send({ buy: '2850.50', sell: '2900' })
+      .send({ base: 'USD', buy: '2850.50', sell: '2900' })
       .expect(204);
     expect(await db.exchangeRate.count()).toBe(1);
 
     await request(app)
       .post('/api/admin/settings/exchange-rates')
       .set(auth)
-      .send({ buy: '2860', sell: '2910' })
+      .send({ base: 'USD', buy: '2860', sell: '2910', source: 'API' })
       .expect(204);
     const after = await request(app).get('/api/admin/settings').set(auth);
     expect(after.body.exchangeRate.history.map((r: { buy: string }) => r.buy)).toEqual([
       '2860',
       '2850.5',
     ]);
+    const log = await db.auditLog.findFirstOrThrow({
+      where: { action: 'EXCHANGE_RATE_UPDATED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(log.detail).toContain('taux du marché');
   });
 
-  it('refuse un achat supérieur à la vente, un taux nul et la source API', async () => {
+  it('chaque devise a son taux vers CDF ; CDF, devise de référence, n’en a pas', async () => {
+    const { auth } = await loginAs('Super Admin');
+    await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ code: 'EUR', name: 'Euro', symbol: '€' })
+      .expect(201);
+    await request(app)
+      .post('/api/admin/settings/exchange-rates')
+      .set(auth)
+      .send({ base: 'EUR', buy: '3100', sell: '3150' })
+      .expect(204);
+    const eur = await request(app).get('/api/admin/settings/currencies/EUR').set(auth);
+    expect(eur.status).toBe(200);
+    expect(eur.body.isReference).toBe(false);
+    expect(eur.body.rate.current).toMatchObject({ base: 'EUR', quote: 'CDF', buy: '3100' });
+    expect(eur.body.fees).toHaveLength(8);
+    expect(eur.body.limits).toHaveLength(3);
+
+    const cdf = await request(app)
+      .post('/api/admin/settings/exchange-rates')
+      .set(auth)
+      .send({ base: 'CDF', buy: '1', sell: '1' });
+    expect(cdf.status).toBe(400);
+    expect(cdf.body.error.code).toBe('REFERENCE_CURRENCY_RATE');
+    const cdfDetail = await request(app).get('/api/admin/settings/currencies/CDF').set(auth);
+    expect(cdfDetail.body).toMatchObject({ isReference: true, rate: null });
+  });
+
+  it('refuse un achat supérieur à la vente, un taux nul et une devise inconnue', async () => {
     const { auth } = await loginAs('Super Admin');
     const send = (body: object) =>
       request(app).post('/api/admin/settings/exchange-rates').set(auth).send(body);
 
-    const inverted = await send({ buy: '3000', sell: '2900' });
+    const inverted = await send({ base: 'USD', buy: '3000', sell: '2900' });
     expect(inverted.status).toBe(400);
     expect(inverted.body.error.fields.buy).toContain('inférieur ou égal');
-    expect((await send({ buy: '0', sell: '2900' })).status).toBe(400);
-    const api = await send({ buy: '2850', sell: '2900', source: 'API' });
-    expect(api.status).toBe(400);
-    expect(api.body.error.fields.source).toContain('pas encore disponible');
+    expect((await send({ base: 'USD', buy: '0', sell: '2900' })).status).toBe(400);
+    expect((await send({ base: 'XYZ', buy: '1', sell: '2' })).status).toBe(404);
   });
 
   it('exige « Devises et taux : modifier »', async () => {
@@ -114,8 +147,61 @@ describe('Taux de change', () => {
     const res = await request(app)
       .post('/api/admin/settings/exchange-rates')
       .set(auth)
-      .send({ buy: '2850', sell: '2900' });
+      .send({ base: 'USD', buy: '2850', sell: '2900' });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('Taux du marché (ExchangeRate-API)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    clearMarketRateCache();
+  });
+
+  function mockProvider(body: object, ok = true) {
+    return jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok,
+      status: ok ? 200 : 503,
+      json: async () => body,
+    } as Response);
+  }
+
+  it('renvoie 1 USD → CDF avec la source, et garde la réponse en cache', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const fetchMock = mockProvider({
+      result: 'success',
+      time_last_update_unix: 1796169752,
+      rates: { CDF: 2274.7819745, EUR: 0.919351 },
+    });
+    const res = await request(app).get('/api/admin/settings/currencies/USD/market-rate').set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      base: 'USD',
+      quote: 'CDF',
+      rate: '2274.781975',
+      providerUpdatedAt: new Date(1796169752 * 1000).toISOString(),
+      provider: 'ExchangeRate-API',
+      providerUrl: 'https://www.exchangerate-api.com',
+    });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://open.er-api.com/v6/latest/USD');
+
+    await request(app).get('/api/admin/settings/currencies/USD/market-rate').set(auth).expect(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('message clair si le fournisseur ne répond pas', async () => {
+    const { auth } = await loginAs('Super Admin');
+    mockProvider({ result: 'error' }, false);
+    const res = await request(app).get('/api/admin/settings/currencies/USD/market-rate').set(auth);
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe('MARKET_RATE_UNAVAILABLE');
+  });
+
+  it('pas de taux du marché pour CDF, devise de référence', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const res = await request(app).get('/api/admin/settings/currencies/CDF/market-rate').set(auth);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('REFERENCE_CURRENCY_RATE');
   });
 });
 
