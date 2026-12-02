@@ -7,6 +7,7 @@ import type {
   CurrencyCode,
   FeeOperation,
   FeePayer,
+  FeeTierType,
   KycLevel,
   RateSource,
 } from './enums';
@@ -117,13 +118,18 @@ export interface ExchangeRateDto {
   createdBy: string | null;
 }
 
+/** Plage de frais (D29) : à partir de `from`, frais `value` en % ou fixe. */
+export interface FeeTierDto {
+  from: string;
+  type: FeeTierType;
+  value: string;
+}
+
 export interface FeeDto {
   operation: FeeOperation;
   currency: CurrencyCode;
-  fixed: string | null;
-  percent: string | null;
-  min: string | null;
-  max: string | null;
+  /** Plages triées par seuil ; vide = frais à définir. */
+  tiers: FeeTierDto[];
   payer: FeePayer;
   updatedAt: string;
   updatedBy: string | null;

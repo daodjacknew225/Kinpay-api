@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { Currency, ExchangeRate, Fee, KycLevelLimit } from '@prisma/client';
+import type { Currency, ExchangeRate, Fee, FeeTier, KycLevelLimit } from '@prisma/client';
 import {
   DEFAULT_CURRENCY,
   DEFAULT_FEE_PAYER,
@@ -20,6 +20,7 @@ import type {
   ExchangeRateDto,
   FeeDto,
   FeeOperation,
+  FeeTierDto,
   KycLevel,
   KycLimitDto,
   MarketRateDto,
@@ -88,12 +89,15 @@ async function authorNames(db: Db, ids: (string | null)[]): Promise<Map<string, 
 }
 
 /** Dernière version de chaque ligne de frais (D4 : une ligne par modification). */
-async function currentFees(db: Db, currency?: CurrencyCode): Promise<Fee[]> {
+type FeeWithTiers = Fee & { tiers: FeeTier[] };
+
+async function currentFees(db: Db, currency?: CurrencyCode): Promise<FeeWithTiers[]> {
   const rows = await db.fee.findMany({
     where: { currency },
     orderBy: [{ updatedAt: 'desc' }],
+    include: { tiers: { orderBy: { from: 'asc' } } },
   });
-  const latest = new Map<string, Fee>();
+  const latest = new Map<string, FeeWithTiers>();
   for (const row of rows) {
     const key = `${row.operation}:${row.currency}`;
     if (!latest.has(key)) latest.set(key, row);
@@ -125,14 +129,17 @@ function toRateDto(r: ExchangeRate, by: AuthorOf): ExchangeRateDto {
 
 const OPERATION_ORDER = Object.keys(FEE_OPERATION_LABELS);
 
-function toFeeDto(f: Fee, by: AuthorOf): FeeDto {
+function toTierDtos(tiers: FeeTier[]): FeeTierDto[] {
+  return [...tiers]
+    .sort((a, b) => a.from.comparedTo(b.from))
+    .map((t) => ({ from: t.from.toString(), type: t.type, value: t.value.toString() }));
+}
+
+function toFeeDto(f: FeeWithTiers, by: AuthorOf): FeeDto {
   return {
     operation: f.operation,
     currency: f.currency,
-    fixed: dec(f.fixed),
-    percent: dec(f.percent),
-    min: dec(f.min),
-    max: dec(f.max),
+    tiers: toTierDtos(f.tiers),
     payer: f.payer,
     updatedAt: f.updatedAt.toISOString(),
     updatedBy: by(f.updatedById),
@@ -428,10 +435,32 @@ export async function createExchangeRate(
 
 // ── Frais ─────────────────────────────────────────────────────
 
+/** Plages identiques (seuil, type, valeur) ? « 500 » = « 500.00 ». */
+function sameTiers(a: FeeTierDto[], b: FeeTierDto[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (t, i) =>
+        t.type === b[i]!.type && sameAmount(t.from, b[i]!.from) && sameAmount(t.value, b[i]!.value),
+    )
+  );
+}
+
+/** « 0 : 500 FC · dès 10 000 FC : 1,5 % », ou « à définir ». */
+function describeTiers(tiers: FeeTierDto[], currency: CurrencyCode, symbol: string): string {
+  if (tiers.length === 0) return 'à définir';
+  return tiers
+    .map((t) => {
+      const start = Number(t.from) === 0 ? '0' : `dès ${money(t.from, currency, symbol)}`;
+      const value = t.type === 'PERCENT' ? percent(t.value) : money(t.value, currency, symbol);
+      return `${start} : ${value}`;
+    })
+    .join(' · ');
+}
+
 /**
- * Enregistre la grille de frais d'une devise : chaque ligne modifiée crée une nouvelle version (D4),
- * avec une entrée au journal d'audit. Les lignes identiques ne sont pas réécrites.
- * Renvoie le nombre de lignes modifiées.
+ * Enregistre les plages de frais d'une devise (D29) : chaque opération modifiée crée une nouvelle
+ * version (D4) avec ses plages, et une entrée au journal d'audit. Renvoie le nombre d'opérations modifiées.
  */
 export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): Promise<number> {
   const { currency } = input;
@@ -442,45 +471,21 @@ export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): P
     for (const row of input.fees) {
       const before = current.get(row.operation);
       if (!before) throw AppError.notFound();
-      const previous = {
-        fixed: dec(before.fixed),
-        percent: dec(before.percent),
-        min: dec(before.min),
-        max: dec(before.max),
-      };
-      const detail = describeChanges([
-        {
-          label: 'Fixe',
-          before: previous.fixed,
-          after: row.fixed,
-          show: (v) => money(v, currency, symbol),
-        },
-        { label: '%', before: previous.percent, after: row.percent, show: percent },
-        {
-          label: 'Minimum',
-          before: previous.min,
-          after: row.min,
-          show: (v) => money(v, currency, symbol),
-        },
-        {
-          label: 'Maximum',
-          before: previous.max,
-          after: row.max,
-          show: (v) => money(v, currency, symbol),
-        },
-      ]);
-      if (!detail) continue;
+      const previous = toTierDtos(before.tiers);
+      const next: FeeTierDto[] = row.tiers.map((t) => ({
+        from: t.from,
+        type: t.type,
+        value: t.value,
+      }));
+      if (sameTiers(previous, next)) continue;
       changed += 1;
       await tx.fee.create({
         data: {
           operation: row.operation,
           currency,
-          fixed: row.fixed,
-          percent: row.percent,
-          min: row.min,
-          max: row.max,
           payer: before.payer,
           updatedById: ctx.adminId,
+          tiers: { create: next.map((t) => ({ from: t.from, type: t.type, value: t.value })) },
         },
       });
       await recordAudit(tx, ctx, {
@@ -488,9 +493,9 @@ export async function updateFees(input: UpdateFeesInput, ctx: RequestContext): P
         targetType: 'FEE',
         targetId: `${row.operation}:${currency}`,
         targetLabel: `${FEE_OPERATION_LABELS[row.operation as FeeOperation]} (${currency})`,
-        detail,
-        before: previous,
-        after: { fixed: row.fixed, percent: row.percent, min: row.min, max: row.max },
+        detail: `${describeTiers(previous, currency, symbol)} → ${describeTiers(next, currency, symbol)}`,
+        before: { tiers: previous.map(({ from, type, value }) => ({ from, type, value })) },
+        after: { tiers: next.map(({ from, type, value }) => ({ from, type, value })) },
       });
     }
     return changed;

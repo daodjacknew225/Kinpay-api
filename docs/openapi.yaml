@@ -516,7 +516,7 @@ paths:
     put:
       tags:
         - Paramètres
-      summary: Grille de frais d'une devise (une nouvelle version par ligne modifiée)
+      summary: Frais par plages d'une devise (une nouvelle version par opération modifiée, D29)
       x-permission: FEES:EDIT
       requestBody:
         required: true
@@ -1273,10 +1273,7 @@ components:
       required:
         - operation
         - currency
-        - fixed
-        - percent
-        - min
-        - max
+        - tiers
         - payer
         - updatedAt
         - updatedBy
@@ -1285,14 +1282,11 @@ components:
           $ref: '#/components/schemas/FeeOperation'
         currency:
           $ref: '#/components/schemas/CurrencyCode'
-        fixed:
-          $ref: '#/components/schemas/NullableDecimal'
-        percent:
-          $ref: '#/components/schemas/NullableDecimal'
-        min:
-          $ref: '#/components/schemas/NullableDecimal'
-        max:
-          $ref: '#/components/schemas/NullableDecimal'
+        tiers:
+          type: array
+          description: Plages triées par seuil ; vide = frais à définir (D29)
+          items:
+            $ref: '#/components/schemas/FeeTier'
         payer:
           type: string
           enum:
@@ -1305,6 +1299,23 @@ components:
         updatedBy:
           type: string
           nullable: true
+    FeeTier:
+      type: object
+      description: À partir du montant `from` de l'opération, frais `value` en pourcentage ou fixe
+      required:
+        - from
+        - type
+        - value
+      properties:
+        from:
+          $ref: '#/components/schemas/Decimal'
+        type:
+          type: string
+          enum:
+            - PERCENT
+            - FIXED
+        value:
+          $ref: '#/components/schemas/Decimal'
     KycLimit:
       type: object
       required:
@@ -1425,23 +1436,20 @@ components:
           default: MANUAL
     FeeRowInput:
       type: object
+      description: >
+        Plages d'une opération : la première commence à 0, seuils strictement croissants,
+        20 plages au plus ; liste vide = à définir. Pourcentage entre 0 et 100.
       required:
         - operation
-        - fixed
-        - percent
-        - min
-        - max
+        - tiers
       properties:
         operation:
           $ref: '#/components/schemas/FeeOperation'
-        fixed:
-          $ref: '#/components/schemas/NullableDecimal'
-        percent:
-          $ref: '#/components/schemas/NullableDecimal'
-        min:
-          $ref: '#/components/schemas/NullableDecimal'
-        max:
-          $ref: '#/components/schemas/NullableDecimal'
+        tiers:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/FeeTier'
     UpdateFeesInput:
       type: object
       required:

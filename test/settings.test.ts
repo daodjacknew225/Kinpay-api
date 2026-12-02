@@ -32,7 +32,7 @@ describe('Lecture des paramètres', () => {
     expect(res.body.fees[0]).toMatchObject({
       operation: 'P2P_TRANSFER',
       currency: 'CDF',
-      fixed: null,
+      tiers: [],
       payer: 'SENDER',
     });
     expect(res.body.limits).toHaveLength(6); // 3 niveaux × 2 devises
@@ -205,8 +205,14 @@ describe('Taux du marché (ExchangeRate-API)', () => {
   });
 });
 
-describe('Grille de frais', () => {
-  it('crée une version par ligne modifiée et ignore les lignes identiques', async () => {
+describe('Frais par plages (D29)', () => {
+  const p2pTiers = [
+    { from: '0', type: 'FIXED', value: '500' },
+    { from: '10 000', type: 'PERCENT', value: '1,5' },
+    { from: '100000', type: 'PERCENT', value: '1' },
+  ];
+
+  it('enregistre les plages d’une opération en nouvelle version et ignore les identiques', async () => {
     const { auth } = await loginAs('Super Admin');
     const before = await db.fee.count();
     const res = await request(app)
@@ -215,41 +221,86 @@ describe('Grille de frais', () => {
       .send({
         currency: 'CDF',
         fees: [
-          { operation: 'P2P_TRANSFER', fixed: '500', percent: '1,5', min: '100', max: '5000' },
-          { operation: 'AIRTIME', fixed: null, percent: null, min: null, max: null },
+          { operation: 'P2P_TRANSFER', tiers: p2pTiers },
+          { operation: 'AIRTIME', tiers: [] },
         ],
       });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ changed: 1 });
     expect(await db.fee.count()).toBe(before + 1);
+    expect(await db.feeTier.count()).toBe(3);
 
-    const settings = await request(app).get('/api/admin/settings').set(auth);
-    const p2p = settings.body.fees.find(
-      (f: { operation: string; currency: string }) =>
-        f.operation === 'P2P_TRANSFER' && f.currency === 'CDF',
-    );
-    expect(p2p).toMatchObject({ fixed: '500', percent: '1.5', min: '100', max: '5000' });
-    expect(settings.body.fees).toHaveLength(16);
+    const detail = await request(app).get('/api/admin/settings/currencies/CDF').set(auth);
+    const p2p = detail.body.fees.find((f: { operation: string }) => f.operation === 'P2P_TRANSFER');
+    expect(p2p.tiers).toEqual([
+      { from: '0', type: 'FIXED', value: '500' },
+      { from: '10000', type: 'PERCENT', value: '1.5' },
+      { from: '100000', type: 'PERCENT', value: '1' },
+    ]);
 
     const log = await db.auditLog.findFirstOrThrow({ where: { action: 'FEES_UPDATED' } });
     expect(log.targetLabel).toBe('Transfert entre clients (CDF)');
-    expect(log.detail).toContain('Fixe : — → 500');
-    expect(log.detail).toContain('% : — → 1,5 %');
+    expect(log.detail).toMatch(
+      /^à définir → 0 : 500 FC · dès 10\s000 FC : 1,5 % · dès 100\s000 FC : 1 %$/,
+    );
+
+    // Mêmes plages (écriture différente) : aucune nouvelle version
+    await request(app)
+      .put('/api/admin/settings/fees')
+      .set(auth)
+      .send({
+        currency: 'CDF',
+        fees: [
+          {
+            operation: 'P2P_TRANSFER',
+            tiers: [
+              { from: '0.00', type: 'FIXED', value: '500.00' },
+              { from: '10000', type: 'PERCENT', value: '1.50' },
+              { from: '100000.00', type: 'PERCENT', value: '1' },
+            ],
+          },
+        ],
+      })
+      .expect(200, { changed: 0 });
+
+    // Retour à « à définir »
+    await request(app)
+      .put('/api/admin/settings/fees')
+      .set(auth)
+      .send({ currency: 'CDF', fees: [{ operation: 'P2P_TRANSFER', tiers: [] }] })
+      .expect(200, { changed: 1 });
+    const after = await request(app).get('/api/admin/settings/currencies/CDF').set(auth);
+    expect(
+      after.body.fees.find((f: { operation: string }) => f.operation === 'P2P_TRANSFER').tiers,
+    ).toEqual([]);
   });
 
-  it('refuse un minimum supérieur au maximum et un pourcentage au-delà de 100', async () => {
+  it('refuse une première plage qui ne commence pas à 0, des seuils non croissants et un % > 100', async () => {
     const { auth } = await loginAs('Super Admin');
-    const send = (row: object) =>
+    const send = (tiers: object[]) =>
       request(app)
         .put('/api/admin/settings/fees')
         .set(auth)
-        .send({ currency: 'CDF', fees: [{ operation: 'P2P_TRANSFER', ...row }] });
+        .send({ currency: 'CDF', fees: [{ operation: 'P2P_TRANSFER', tiers }] });
 
-    const minMax = await send({ fixed: null, percent: null, min: '500', max: '100' });
-    expect(minMax.status).toBe(400);
-    expect(minMax.body.error.fields['fees.0.max']).toContain('supérieur ou égal');
-    expect((await send({ fixed: null, percent: '150', min: null, max: null })).status).toBe(400);
-    expect((await send({ fixed: '-5', percent: null, min: null, max: null })).status).toBe(400);
+    const notZero = await send([{ from: '100', type: 'FIXED', value: '5' }]);
+    expect(notZero.status).toBe(400);
+    expect(notZero.body.error.fields['fees.0.tiers.0.from']).toContain('commence à 0');
+
+    const notIncreasing = await send([
+      { from: '0', type: 'FIXED', value: '5' },
+      { from: '1000', type: 'FIXED', value: '10' },
+      { from: '1000', type: 'PERCENT', value: '1' },
+    ]);
+    expect(notIncreasing.status).toBe(400);
+    expect(notIncreasing.body.error.fields['fees.0.tiers.2.from']).toContain('supérieur');
+
+    const tooHigh = await send([{ from: '0', type: 'PERCENT', value: '150' }]);
+    expect(tooHigh.status).toBe(400);
+    expect(tooHigh.body.error.fields['fees.0.tiers.0.value']).toContain('entre 0 et 100');
+
+    expect((await send([{ from: '0', type: 'FIXED', value: '-5' }])).status).toBe(400);
+    expect((await send([{ from: '0', type: 'AUTRE', value: '5' }])).status).toBe(400);
   });
 });
 
@@ -305,7 +356,7 @@ describe('Devises', () => {
     });
     const eurFees = settings.body.fees.filter((f: { currency: string }) => f.currency === 'EUR');
     expect(eurFees).toHaveLength(8);
-    expect(eurFees[0]).toMatchObject({ operation: 'P2P_TRANSFER', fixed: null, payer: 'SENDER' });
+    expect(eurFees[0]).toMatchObject({ operation: 'P2P_TRANSFER', tiers: [], payer: 'SENDER' });
     expect(
       settings.body.limits.filter((l: { currency: string }) => l.currency === 'EUR'),
     ).toHaveLength(3);
@@ -318,11 +369,11 @@ describe('Devises', () => {
       .set(auth)
       .send({
         currency: 'EUR',
-        fees: [{ operation: 'AIRTIME', fixed: '1', percent: null, min: null, max: null }],
+        fees: [{ operation: 'AIRTIME', tiers: [{ from: '0', type: 'FIXED', value: '1' }] }],
       })
       .expect(200);
     const log = await db.auditLog.findFirstOrThrow({ where: { action: 'FEES_UPDATED' } });
-    expect(log.detail).toBe('Fixe : — → 1 €');
+    expect(log.detail).toBe('à définir → 0 : 1 €');
   });
 
   it('refuse un code déjà utilisé ou mal formé', async () => {
@@ -366,7 +417,7 @@ describe('Devises', () => {
       .set(auth)
       .send({
         currency: 'USD',
-        fees: [{ operation: 'AIRTIME', fixed: '1', percent: null, min: null, max: null }],
+        fees: [{ operation: 'AIRTIME', tiers: [{ from: '0', type: 'FIXED', value: '1' }] }],
       });
     expect(fees.status).toBe(409);
     expect(fees.body.error.code).toBe('CURRENCY_INACTIVE');

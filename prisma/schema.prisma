@@ -104,6 +104,12 @@ enum FeeOperation {
   AIRTIME
 }
 
+/// Type de frais d'une plage (D29)
+enum FeeTierType {
+  PERCENT
+  FIXED
+}
+
 enum FeePayer {
   SENDER
   MERCHANT
@@ -358,23 +364,35 @@ model ExchangeRate {
 }
 
 /// Historique : chaque enregistrement ajoute une version ;
-/// grille courante = dernière version par (operation, currency)
+/// grille courante = dernière version par (operation, currency). Les montants sont dans les plages (D29).
 model Fee {
   id          String       @id @default(uuid()) @db.Char(36)
   operation   FeeOperation
   currency    String       @map("devise") @db.Char(3)
-  fixed       Decimal?     @map("fixe") @db.Decimal(18, 2)
-  percent     Decimal?     @map("pourcentage") @db.Decimal(5, 2)
-  min         Decimal?     @map("minimum") @db.Decimal(18, 2)
-  max         Decimal?     @map("maximum") @db.Decimal(18, 2)
   payer       FeePayer     @map("paye_par")
   updatedById String?      @map("modifie_par_id") @db.Char(36)
   updatedAt   DateTime     @default(now()) @map("modifie_le")
 
-  currencyRef Currency @relation(fields: [currency], references: [code])
+  currencyRef Currency  @relation(fields: [currency], references: [code])
+  tiers       FeeTier[]
 
   @@index([operation, currency, updatedAt(sort: Desc)])
   @@map("frais")
+}
+
+/// Plage de frais (D29) : à partir du montant `from` de l'opération (dans la devise de la grille),
+/// frais `value` en pourcentage ou en montant fixe. Chaque plage s'arrête où commence la suivante.
+model FeeTier {
+  id    String      @id @default(uuid()) @db.Char(36)
+  feeId String      @map("frais_id") @db.Char(36)
+  from  Decimal     @map("a_partir_de") @db.Decimal(18, 2)
+  type  FeeTierType
+  value Decimal     @map("valeur") @db.Decimal(18, 2)
+
+  fee Fee @relation(fields: [feeId], references: [id], onDelete: Cascade)
+
+  @@unique([feeId, from])
+  @@map("plages_frais")
 }
 
 model Module {

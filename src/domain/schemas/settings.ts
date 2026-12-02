@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { CURRENCY_CODE_PATTERN, FEE_OPERATIONS, KYC_LEVELS } from '../enums';
+import {
+  CURRENCY_CODE_PATTERN,
+  FEE_OPERATIONS,
+  FEE_TIER_TYPES,
+  KYC_LEVELS,
+  MAX_FEE_TIERS,
+} from '../enums';
 
 /** Normalise une saisie décimale : « 2 850,50 » → « 2850.50 » ; nombre → chaîne ; vide → null. */
 function normalizeDecimal(value: unknown): unknown {
@@ -30,6 +36,8 @@ const RATE_MESSAGE = 'Taux invalide : nombre positif, 6 décimales au plus.';
 
 /** Montant facultatif (null = « à définir »), en chaîne décimale. */
 export const optionalAmountSchema = optionalDecimal(AMOUNT, AMOUNT_MESSAGE);
+/** Montant obligatoire, en chaîne décimale. */
+export const amountSchema = decimal(AMOUNT, AMOUNT_MESSAGE);
 export const optionalPercentSchema = optionalDecimal(PERCENT, PERCENT_MESSAGE).refine(
   (v) => v === null || Number(v) <= 100,
   PERCENT_MESSAGE,
@@ -98,17 +106,49 @@ export const createExchangeRateSchema = z
   });
 export type CreateExchangeRateInput = z.infer<typeof createExchangeRateSchema>;
 
+/**
+ * Plage de frais (D29) : à partir du montant `from` de l'opération, frais `value`
+ * en pourcentage (0 à 100) ou en montant fixe.
+ */
+export const feeTierSchema = z
+  .object({
+    from: amountSchema,
+    type: z.enum(FEE_TIER_TYPES, { error: 'Type de frais inconnu (pourcentage ou fixe).' }),
+    value: amountSchema,
+  })
+  .refine((t) => t.type !== 'PERCENT' || Number(t.value) <= 100, {
+    path: ['value'],
+    message: 'Un pourcentage doit être compris entre 0 et 100.',
+  });
+export type FeeTierInput = z.infer<typeof feeTierSchema>;
+
+/**
+ * Plages d'une opération : la première commence à 0, les seuils sont strictement croissants
+ * (chaque plage s'arrête où commence la suivante). Liste vide = frais à définir.
+ */
 export const feeRowSchema = z
   .object({
     operation: z.enum(FEE_OPERATIONS, { error: 'Opération inconnue.' }),
-    fixed: optionalAmountSchema,
-    percent: optionalPercentSchema,
-    min: optionalAmountSchema,
-    max: optionalAmountSchema,
+    tiers: z.array(feeTierSchema).max(MAX_FEE_TIERS, `${MAX_FEE_TIERS} plages au plus.`),
   })
-  .refine((v) => notAbove(v.min, v.max), {
-    path: ['max'],
-    message: 'Le maximum doit être supérieur ou égal au minimum.',
+  .superRefine((row, ctx) => {
+    row.tiers.forEach((tier, index) => {
+      if (index === 0 && Number(tier.from) !== 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['tiers', 0, 'from'],
+          message: 'La première plage commence à 0.',
+        });
+      }
+      const previous = row.tiers[index - 1];
+      if (previous && Number(tier.from) <= Number(previous.from)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['tiers', index, 'from'],
+          message: 'Chaque seuil doit être supérieur au précédent.',
+        });
+      }
+    });
   });
 
 export const updateFeesSchema = z.object({

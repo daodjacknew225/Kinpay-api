@@ -125,6 +125,16 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   AIRTIME: 'Recharge mobile',
 };
 
+/** Type de frais d'une plage (D29) : pourcentage du montant ou montant fixe. */
+export const FEE_TIER_TYPES = ['PERCENT', 'FIXED'] as const;
+export type FeeTierType = (typeof FEE_TIER_TYPES)[number];
+export const FEE_TIER_TYPE_LABELS: Record<FeeTierType, string> = {
+  PERCENT: 'Pourcentage',
+  FIXED: 'Montant fixe',
+};
+/** Nombre maximum de plages par opération. */
+export const MAX_FEE_TIERS = 20;
+
 export const FEE_PAYERS = ['SENDER', 'MERCHANT', 'CLIENT'] as const;
 export type FeePayer = (typeof FEE_PAYERS)[number];
 /** Qui paie les frais de chaque opération (identique pour toutes les devises). */
