@@ -229,4 +229,4 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
   - **Boutons et champs** : bouton principal en dégradé, anneau bleu au focus des champs.
   - **Fenêtres** : habillage commun (en-tête avec pastille, bouton fermer, pied gris, animation, fond flouté).
   - **Écrans à venir** et **accès limité** : état vide illustré.
-- **Pages de connexion** (connexion, mot de passe oublié, changement de mot de passe) : inchangées, à la demande du porteur du projet. Les styles de la console sont limités à la zone de contenu et aux fenêtres (`styles/_console.scss`).
+- **Pages de connexion** (connexion, mot de passe oublié, nouveau mot de passe, changement de mot de passe) : même finition, ajoutée dans un second temps à la demande du porteur du projet (02/12/2026) — panneau bleu nuit en dégradé avec trois garanties illustrées, carte de formulaire avec pastille cadenas, mêmes champs et boutons que la console (`styles/_console.scss`, portée `.auth`).
