@@ -218,3 +218,15 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Les devises s'enregistrent tout de suite par leur propre fenêtre (l'ancienne valeur est affichée sous chaque champ modifié), indépendamment du bouton « Enregistrer les modifications » des taux, frais, plafonds et modules.
 - Journal d'audit : `CURRENCY_CREATED`, `CURRENCY_UPDATED`, `CURRENCY_TOGGLED`.
 - API : `POST /admin/settings/currencies`, `PATCH /admin/settings/currencies/:code` (remplace le `PUT` de D24).
+
+## D26 — Finition visuelle de la console
+
+- À la demande du porteur du projet (02/12/2026), la **console** est modernisée en gardant la **structure des maquettes** (organisation des écrans, textes, couleurs de marque bleu nuit / bleu KinPay) : les maquettes restent la référence de structure, plus de finition au pixel près.
+- Style « relief doux », dans l'esprit des fenêtres : coins plus arrondis, ombres légères, dégradés très clairs, pastilles d'icône.
+  - **Menu latéral** : dégradé bleu nuit, une icône par entrée, entrée active en relief, carte de l'utilisateur en bas ; largeur portée de 240 à 256 px.
+  - **En-têtes de page** : pastille d'icône (la même que l'entrée du menu), fond en léger dégradé.
+  - **Cartes, tableaux, barre de filtres** : panneaux arrondis et ombrés ; en-têtes de colonnes en petites capitales ; survol des lignes.
+  - **Boutons et champs** : bouton principal en dégradé, anneau bleu au focus des champs.
+  - **Fenêtres** : habillage commun (en-tête avec pastille, bouton fermer, pied gris, animation, fond flouté).
+  - **Écrans à venir** et **accès limité** : état vide illustré.
+- **Pages de connexion** (connexion, mot de passe oublié, changement de mot de passe) : inchangées, à la demande du porteur du projet. Les styles de la console sont limités à la zone de contenu et aux fenêtres (`styles/_console.scss`).
