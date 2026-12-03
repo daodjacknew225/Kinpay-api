@@ -40,6 +40,23 @@ export const ERROR_MESSAGES = {
   DEFAULT_CURRENCY_REQUIRED: 'La devise par défaut ne peut pas être désactivée.',
   CURRENCY_INACTIVE:
     'Cette devise est désactivée : réactivez-la pour modifier ses frais et ses plafonds.',
+  PHONE_ALREADY_USED: 'Un compte utilise déjà ce numéro de téléphone.',
+  ACCOUNT_ALREADY_BLOCKED: 'Ce compte est déjà bloqué.',
+  ACCOUNT_NOT_BLOCKED: "Ce compte n'est pas bloqué.",
+  CURRENCY_DECIMALS:
+    'Trop de décimales pour cette devise : voyez le nombre de décimales indiqué sur sa carte.',
+  CURRENCY_LOGO_INVALID: 'Logo refusé : image PNG, JPEG, WebP ou SVG de 200 Ko au plus.',
+  ACCOUNT_PHOTO_INVALID: 'Photo refusée : image JPEG, PNG ou WebP de 1 Mo au plus.',
+  NFC_UID_TAKEN:
+    'Cet identifiant NFC est déjà attribué à une puce (y compris désactivée) : une puce ne peut appartenir qu’à un seul client.',
+  NFC_UID_CONFIRMATION: 'Les deux saisies du nouvel identifiant ne correspondent pas.',
+  NFC_UID_UNCHANGED: 'Le nouvel identifiant est identique à l’actuel.',
+  NFC_CHIP_TRANSITION: 'Cette action n’est pas possible pour une puce dans cet état.',
+  NFC_CHIP_DEACTIVATED:
+    'Cette puce est désactivée définitivement : elle ne peut plus être modifiée.',
+  NFC_CLIENTS_ONLY: 'Les puces NFC sont réservées aux comptes clients.',
+  FEE_PAYER_LOCKED: 'Le payeur de ces frais est fixé et ne peut pas être modifié.',
+  PAYLOAD_TOO_LARGE: 'Le fichier envoyé est trop volumineux.',
   TOO_MANY_REQUESTS: 'Trop de tentatives. Réessayez dans quelques minutes.',
   INTERNAL_ERROR: 'Une erreur inattendue est survenue. Réessayez plus tard.',
 } as const;

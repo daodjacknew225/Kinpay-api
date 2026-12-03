@@ -1,7 +1,7 @@
 // KinPay — schéma de données MariaDB 11.8 / MySQL (phase 1 : console d'administration)
 // Voir docs/SPECS.md §3 et docs/DECISIONS.md (D7, D9, D13, D20).
 // Noms en base (tables, colonnes) en français via @@map / @map ; noms dans le code en anglais.
-// Montants en Decimal(18,2), dates en UTC (affichées en heure de Kinshasa).
+// Montants en Decimal(28,8) (2 à 8 décimales selon la devise, D31), dates en UTC (affichées en heure de Kinshasa).
 
 generator client {
   provider      = "prisma-client-js"
@@ -41,6 +41,7 @@ enum Screen {
   AUDIT
   SUPPORT
   SITE_CONTENT
+  NFC
 }
 
 enum AccountType {
@@ -62,6 +63,12 @@ enum KycStatus {
 }
 
 /// Fixe les documents demandés : client/agent = recto + verso + selfie ; marchand = + RCCM
+/// Monnaie (« fiat ») ou cryptomonnaie (D31)
+enum CurrencyKind {
+  FIAT
+  CRYPTO
+}
+
 enum KycProfile {
   CLIENT
   AGENT
@@ -102,6 +109,7 @@ enum FeeOperation {
   CURRENCY_EXCHANGE
   BILL_PAYMENT
   AIRTIME
+  NFC_PAYMENT
 }
 
 /// Type de frais d'une plage (D29)
@@ -122,6 +130,22 @@ enum AuditType {
   ACCOUNT
   SETTINGS
   ROLES
+  NFC
+}
+
+/// Statut d'une puce NFC (D34)
+enum NfcChipStatus {
+  ACTIVE
+  SUSPENDED
+  BLOCKED
+  DEACTIVATED
+}
+
+/// Issue d'un paiement NFC (D34, enregistré par le moteur de paiement en phase 2)
+enum NfcTransactionStatus {
+  SUCCEEDED
+  FAILED
+  CANCELLED
 }
 
 enum AdminTokenType {
@@ -258,6 +282,8 @@ model Account {
   /// Défini par l'application mobile (phase 2)
   pinHash          String?       @map("pin_hash") @db.VarChar(255)
   pinResetRequired Boolean       @default(false) @map("reinitialisation_pin_requise")
+  /// Photo téléversée par l'équipe (stockage privé) ; sinon, le selfie du dernier dossier KYC validé (D33)
+  photoKey         String?       @map("photo_cle") @db.VarChar(255)
   /// Null = compte créé depuis l'application mobile
   createdById      String?       @map("cree_par_id") @db.Char(36)
   createdAt        DateTime      @default(now()) @map("cree_le")
@@ -266,6 +292,9 @@ model Account {
 
   kycSubmissions KycSubmission[]
   notes          InternalNote[]
+  nfcChips       NfcChip[]
+  nfcPayments    NfcTransaction[] @relation("NfcPayer")
+  nfcSales       NfcTransaction[] @relation("NfcMerchant")
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -319,10 +348,10 @@ model KycDocument {
 /// Plafonds par niveau et par devise ; null = « [À DÉFINIR] »
 model KycLevelLimit {
   level          Int      @map("niveau")
-  currency       String   @map("devise") @db.Char(3)
-  perTransaction Decimal? @map("par_transaction") @db.Decimal(18, 2)
-  perDay         Decimal? @map("par_jour") @db.Decimal(18, 2)
-  maxBalance     Decimal? @map("solde_maximum") @db.Decimal(18, 2)
+  currency       String   @map("devise") @db.VarChar(10)
+  perTransaction Decimal? @map("par_transaction") @db.Decimal(28, 8)
+  perDay         Decimal? @map("par_jour") @db.Decimal(28, 8)
+  maxBalance     Decimal? @map("solde_maximum") @db.Decimal(28, 8)
   updatedById    String?  @map("modifie_par_id") @db.Char(36)
   updatedAt      DateTime @default(now()) @updatedAt @map("modifie_le")
 
@@ -335,12 +364,18 @@ model KycLevelLimit {
 // ─── Paramètres ───────────────────────────────────────────────
 
 model Currency {
-  code      String  @id @db.Char(3)
-  name      String  @map("nom")
-  symbol    String  @map("symbole")
+  /// Code ISO à 3 lettres (monnaie) ou symbole de 2 à 10 caractères (crypto, ex. USDT)
+  code      String       @id @db.VarChar(10)
+  kind      CurrencyKind @default(FIAT) @map("type")
+  name      String       @map("nom")
+  symbol    String       @map("symbole")
+  /// Décimales des montants (0 à 8, contrainte CHECK) : 2 pour CDF, 8 pour BTC (D31)
+  decimals  Int          @default(2) @map("decimales")
+  /// Logo téléversé (clé dans le stockage privé), servi par GET /api/public/currencies/:code/logo
+  logoKey   String?      @map("logo_cle") @db.VarChar(255)
   /// Une seule devise par défaut (garanti par l'API : MariaDB n'a pas d'index partiel)
-  isDefault Boolean @default(false) @map("par_defaut")
-  isActive  Boolean @default(true) @map("active")
+  isDefault Boolean      @default(false) @map("par_defaut")
+  isActive  Boolean      @default(true) @map("active")
 
   limits KycLevelLimit[]
   fees   Fee[]
@@ -351,10 +386,10 @@ model Currency {
 /// Historique : une ligne par changement, jamais modifiée
 model ExchangeRate {
   id          String     @id @default(uuid()) @db.Char(36)
-  base        String     @map("devise_base") @db.Char(3)
-  quote       String     @map("devise_cotee") @db.Char(3)
-  buy         Decimal    @map("achat") @db.Decimal(18, 6)
-  sell        Decimal    @map("vente") @db.Decimal(18, 6)
+  base        String     @map("devise_base") @db.VarChar(10)
+  quote       String     @map("devise_cotee") @db.VarChar(10)
+  buy         Decimal    @map("achat") @db.Decimal(28, 8)
+  sell        Decimal    @map("vente") @db.Decimal(28, 8)
   source      RateSource @default(MANUAL)
   createdById String?    @map("cree_par_id") @db.Char(36)
   createdAt   DateTime   @default(now()) @map("cree_le")
@@ -368,7 +403,7 @@ model ExchangeRate {
 model Fee {
   id          String       @id @default(uuid()) @db.Char(36)
   operation   FeeOperation
-  currency    String       @map("devise") @db.Char(3)
+  currency    String       @map("devise") @db.VarChar(10)
   payer       FeePayer     @map("paye_par")
   updatedById String?      @map("modifie_par_id") @db.Char(36)
   updatedAt   DateTime     @default(now()) @map("modifie_le")
@@ -385,9 +420,9 @@ model Fee {
 model FeeTier {
   id    String      @id @default(uuid()) @db.Char(36)
   feeId String      @map("frais_id") @db.Char(36)
-  from  Decimal     @map("a_partir_de") @db.Decimal(18, 2)
+  from  Decimal     @map("a_partir_de") @db.Decimal(28, 8)
   type  FeeTierType
-  value Decimal     @map("valeur") @db.Decimal(18, 2)
+  value Decimal     @map("valeur") @db.Decimal(28, 8)
 
   fee Fee @relation(fields: [feeId], references: [id], onDelete: Cascade)
 
@@ -461,4 +496,59 @@ model SiteSetting {
   updatedAt   DateTime @default(now()) @updatedAt @map("modifie_le")
 
   @@map("parametres_site")
+}
+
+// ─── Puces NFC (D34) ──────────────────────────────────────────
+
+/// Puce NFC (carte, bracelet…) d'un client. L'identifiant ne peut appartenir qu'à une seule puce,
+/// même désactivée : une puce perdue ne peut pas être réattribuée à un autre client.
+model NfcChip {
+  id              String        @id @default(uuid()) @db.Char(36)
+  /// UID de la puce en hexadécimal majuscule, sans séparateur (4, 7 ou 10 octets)
+  uid             String        @unique @map("identifiant") @db.VarChar(20)
+  /// Libellé libre (« Carte », « Bracelet »…)
+  label           String?       @map("libelle") @db.VarChar(40)
+  accountId       String        @map("compte_id") @db.Char(36)
+  status          NfcChipStatus @default(ACTIVE) @map("statut")
+  /// Motif du dernier changement de statut
+  statusReason    String?       @map("motif_statut") @db.Text
+  statusChangedAt DateTime?     @map("statut_modifie_le")
+  /// Puce qui a remplacé celle-ci (remplacement)
+  replacedById    String?       @map("remplacee_par_id") @db.Char(36)
+  createdById     String?       @map("cree_par_id") @db.Char(36)
+  createdAt       DateTime      @default(now()) @map("cree_le")
+  updatedAt       DateTime      @updatedAt @map("modifie_le")
+
+  account      Account          @relation(fields: [accountId], references: [id])
+  transactions NfcTransaction[]
+
+  @@index([accountId])
+  @@index([status, createdAt])
+  @@map("puces_nfc")
+}
+
+/// Paiement effectué avec une puce NFC. Table prête : alimentée par le moteur de paiement (phase 2).
+model NfcTransaction {
+  id            String               @id @default(uuid()) @db.Char(36)
+  chipId        String               @map("puce_id") @db.Char(36)
+  /// Client payeur au moment du paiement
+  accountId     String               @map("compte_id") @db.Char(36)
+  merchantId    String?              @map("marchand_id") @db.Char(36)
+  amount        Decimal              @map("montant") @db.Decimal(28, 8)
+  currency      String               @map("devise") @db.VarChar(10)
+  fee           Decimal              @default(0) @map("frais") @db.Decimal(28, 8)
+  feePayer      FeePayer             @map("frais_payes_par")
+  status        NfcTransactionStatus @map("statut")
+  failureReason String?              @map("motif_echec") @db.VarChar(255)
+  createdAt     DateTime             @default(now()) @map("cree_le")
+
+  chip     NfcChip  @relation(fields: [chipId], references: [id])
+  account  Account  @relation("NfcPayer", fields: [accountId], references: [id])
+  merchant Account? @relation("NfcMerchant", fields: [merchantId], references: [id])
+
+  @@index([createdAt(sort: Desc)])
+  @@index([chipId, createdAt])
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@map("transactions_nfc")
 }

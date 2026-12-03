@@ -1,11 +1,19 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import {
+  ACCOUNT_PHOTO_MAX_BYTES,
+  ACCOUNT_PHOTO_TYPES,
+  CURRENCY_LOGO_MAX_BYTES,
+  CURRENCY_LOGO_TYPES,
+} from './domain';
 import { authenticate } from './middlewares/authenticate';
 import { requireAnyPermission, requirePermission } from './middlewares/require-permission';
+import * as accounts from './modules/accounts/accounts.controller';
 import * as admins from './modules/admins/admins.controller';
 import * as audit from './modules/audit/audit.controller';
 import * as authController from './modules/auth/auth.controller';
 import { authRoutes } from './modules/auth/auth.routes';
 import * as files from './modules/files/files.controller';
+import * as nfc from './modules/nfc/nfc.controller';
 import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
 import * as settings from './modules/settings/settings.controller';
@@ -16,6 +24,7 @@ export function apiRoutes(): Router {
 
   // ── Public ──────────────────────────────────────────────
   api.get('/public/site-settings', publicController.siteSettings);
+  api.get('/public/currencies/:code/logo', publicController.currencyLogo);
 
   // ── Documents privés (lien signé de 5 min, voir lib/storage.ts) ──
   api.get('/files/*key', files.download);
@@ -61,6 +70,18 @@ export function apiRoutes(): Router {
     requirePermission('CURRENCIES', 'VIEW'),
     settings.currencyDetail,
   );
+  // Logo (D31) : l'image est envoyée telle quelle (corps brut), 200 Ko au plus
+  admin.put(
+    '/settings/currencies/:code/logo',
+    requirePermission('CURRENCIES', 'EDIT'),
+    express.raw({ type: [...CURRENCY_LOGO_TYPES], limit: CURRENCY_LOGO_MAX_BYTES }),
+    settings.uploadLogo,
+  );
+  admin.delete(
+    '/settings/currencies/:code/logo',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.removeLogo,
+  );
   admin.get(
     '/settings/currencies/:code/market-rate',
     requirePermission('CURRENCIES', 'VIEW'),
@@ -79,6 +100,35 @@ export function apiRoutes(): Router {
   admin.put('/settings/fees', requirePermission('FEES', 'EDIT'), settings.updateFees);
   admin.put('/settings/limits', requirePermission('FEES', 'EDIT'), settings.updateLimits);
   admin.put('/settings/modules/:key', requirePermission('MODULES', 'EDIT'), settings.updateModule);
+
+  // Comptes : clients, agents, marchands (SPECS écrans 3 et 4 ; D3 : PIN et blocage = modifier)
+  admin.get('/accounts', requirePermission('ACCOUNTS', 'VIEW'), accounts.list);
+  admin.get('/accounts/export.csv', requirePermission('ACCOUNTS', 'VIEW'), accounts.exportCsv);
+  admin.post('/accounts', requirePermission('ACCOUNTS', 'EDIT'), accounts.create);
+  admin.get('/accounts/:id', requirePermission('ACCOUNTS', 'VIEW'), accounts.detail);
+  admin.post('/accounts/:id/block', requirePermission('ACCOUNTS', 'EDIT'), accounts.block);
+  admin.post('/accounts/:id/unblock', requirePermission('ACCOUNTS', 'EDIT'), accounts.unblock);
+  admin.post('/accounts/:id/reset-pin', requirePermission('ACCOUNTS', 'EDIT'), accounts.resetPin);
+  // Photo du compte (D33) : l'image est envoyée telle quelle (corps brut), 1 Mo au plus
+  admin.put(
+    '/accounts/:id/photo',
+    requirePermission('ACCOUNTS', 'EDIT'),
+    express.raw({ type: [...ACCOUNT_PHOTO_TYPES], limit: ACCOUNT_PHOTO_MAX_BYTES }),
+    accounts.uploadPhoto,
+  );
+  admin.delete('/accounts/:id/photo', requirePermission('ACCOUNTS', 'EDIT'), accounts.removePhoto);
+  admin.get('/accounts/:id/notes', requirePermission('ACCOUNTS', 'VIEW'), accounts.notes);
+  admin.post('/accounts/:id/notes', requirePermission('ACCOUNTS', 'EDIT'), accounts.addNote);
+
+  // Puces NFC (D34) : consultation « voir », toute modification « modifier »
+  admin.get('/nfc/chips', requirePermission('NFC', 'VIEW'), nfc.listChips);
+  admin.post('/nfc/chips', requirePermission('NFC', 'EDIT'), nfc.registerChip);
+  admin.get('/nfc/chips/:id', requirePermission('NFC', 'VIEW'), nfc.getChip);
+  admin.patch('/nfc/chips/:id', requirePermission('NFC', 'EDIT'), nfc.updateChip);
+  admin.post('/nfc/chips/:id/uid', requirePermission('NFC', 'EDIT'), nfc.changeUid);
+  admin.post('/nfc/chips/:id/replace', requirePermission('NFC', 'EDIT'), nfc.replaceChip);
+  admin.post('/nfc/chips/:id/status', requirePermission('NFC', 'EDIT'), nfc.changeStatus);
+  admin.get('/nfc/transactions', requirePermission('NFC', 'VIEW'), nfc.listTransactions);
 
   admin.get('/audit', requirePermission('AUDIT', 'VIEW'), audit.list);
   admin.get('/audit/export.csv', requirePermission('AUDIT', 'VIEW'), audit.exportCsv);

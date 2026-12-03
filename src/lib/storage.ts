@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import type { ReadStream } from 'node:fs';
 import { env } from '../config/env';
@@ -33,6 +33,11 @@ export async function saveFile(key: string, body: Buffer): Promise<void> {
   const path = storagePath(key);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await writeFile(path, body, { mode: 0o600 });
+}
+
+/** Supprime un fichier (sans erreur s'il n'existe plus). */
+export async function deleteFile(key: string): Promise<void> {
+  await rm(storagePath(key), { force: true });
 }
 
 function signature(key: string, expires: number): string {

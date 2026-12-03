@@ -23,6 +23,10 @@ export const ACCOUNT_TYPE_PLURAL_LABELS: Record<AccountType, string> = {
   MERCHANT: 'Marchands',
 };
 
+/** Photo d'un compte téléversée par l'équipe (D33) : JPEG, PNG ou WebP, 1 Mo au plus. */
+export const ACCOUNT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const ACCOUNT_PHOTO_MAX_BYTES = 1024 * 1024;
+
 export const ACCOUNT_STATUSES = ['ACTIVE', 'BLOCKED'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 export const ACCOUNT_STATUS_LABELS: Record<AccountStatus, string> = {
@@ -112,6 +116,7 @@ export const FEE_OPERATIONS = [
   'CURRENCY_EXCHANGE',
   'BILL_PAYMENT',
   'AIRTIME',
+  'NFC_PAYMENT',
 ] as const;
 export type FeeOperation = (typeof FEE_OPERATIONS)[number];
 export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
@@ -123,6 +128,7 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   CURRENCY_EXCHANGE: 'Change CDF ↔ USD',
   BILL_PAYMENT: 'Paiement de facture',
   AIRTIME: 'Recharge mobile',
+  NFC_PAYMENT: 'Paiement NFC',
 };
 
 /** Type de frais d'une plage (D29) : pourcentage du montant ou montant fixe. */
@@ -147,6 +153,14 @@ export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
   CURRENCY_EXCHANGE: 'CLIENT',
   BILL_PAYMENT: 'CLIENT',
   AIRTIME: 'CLIENT',
+  NFC_PAYMENT: 'MERCHANT',
+};
+/**
+ * Opérations dont l'admin choisit qui paie les frais, et parmi quels payeurs (D34) ;
+ * pour les autres, le payeur est fixé.
+ */
+export const EDITABLE_FEE_PAYERS: Partial<Record<FeeOperation, readonly FeePayer[]>> = {
+  NFC_PAYMENT: ['CLIENT', 'MERCHANT'],
 };
 export const FEE_PAYER_LABELS: Record<FeePayer, string> = {
   SENDER: 'Expéditeur',
@@ -154,7 +168,7 @@ export const FEE_PAYER_LABELS: Record<FeePayer, string> = {
   CLIENT: 'Client',
 };
 
-export const AUDIT_TYPES = ['AUTH', 'KYC', 'ACCOUNT', 'SETTINGS', 'ROLES'] as const;
+export const AUDIT_TYPES = ['AUTH', 'KYC', 'ACCOUNT', 'SETTINGS', 'ROLES', 'NFC'] as const;
 export type AuditType = (typeof AUDIT_TYPES)[number];
 export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   AUTH: 'Connexion',
@@ -162,13 +176,82 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   ACCOUNT: 'Compte',
   SETTINGS: 'Paramètres',
   ROLES: 'Rôles',
+  NFC: 'Puces NFC',
+};
+
+// ── Puces NFC (D34) ──────────────────────────────────────────
+
+export const NFC_CHIP_STATUSES = ['ACTIVE', 'SUSPENDED', 'BLOCKED', 'DEACTIVATED'] as const;
+export type NfcChipStatus = (typeof NFC_CHIP_STATUSES)[number];
+export const NFC_CHIP_STATUS_LABELS: Record<NfcChipStatus, string> = {
+  ACTIVE: 'Active',
+  SUSPENDED: 'Suspendue',
+  BLOCKED: 'Bloquée',
+  DEACTIVATED: 'Désactivée',
+};
+
+/** Changements de statut d'une puce : statuts de départ autorisés et statut d'arrivée. */
+export const NFC_CHIP_ACTIONS = {
+  SUSPEND: { from: ['ACTIVE'], to: 'SUSPENDED', label: 'Suspendre' },
+  REACTIVATE: { from: ['SUSPENDED'], to: 'ACTIVE', label: 'Réactiver' },
+  BLOCK: { from: ['ACTIVE', 'SUSPENDED'], to: 'BLOCKED', label: 'Bloquer' },
+  UNBLOCK: { from: ['BLOCKED'], to: 'ACTIVE', label: 'Débloquer' },
+  DEACTIVATE: {
+    from: ['ACTIVE', 'SUSPENDED', 'BLOCKED'],
+    to: 'DEACTIVATED',
+    label: 'Désactiver définitivement',
+  },
+} as const satisfies Record<
+  string,
+  { from: readonly NfcChipStatus[]; to: NfcChipStatus; label: string }
+>;
+export type NfcChipAction = keyof typeof NFC_CHIP_ACTIONS;
+export const NFC_CHIP_ACTION_KEYS = Object.keys(NFC_CHIP_ACTIONS) as NfcChipAction[];
+
+export const NFC_TRANSACTION_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
+export type NfcTransactionStatus = (typeof NFC_TRANSACTION_STATUSES)[number];
+export const NFC_TRANSACTION_STATUS_LABELS: Record<NfcTransactionStatus, string> = {
+  SUCCEEDED: 'Réussi',
+  FAILED: 'Échoué',
+  CANCELLED: 'Annulé',
 };
 
 /** Devise par défaut : toujours active, monnaie de référence (D24, D25). */
 export const DEFAULT_CURRENCY = 'CDF';
-/** Code ISO 4217 à 3 lettres (« CDF », « USD », « EUR »…) : les devises se gèrent dans la console (D25). */
+/** Code d'une devise : ISO 4217 pour une monnaie (« CDF »), symbole pour une crypto (« USDT ») (D25, D31). */
 export type CurrencyCode = string;
-export const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
+/** Tout code de devise accepté par l'API (monnaie ou crypto). */
+export const CURRENCY_CODE_PATTERN = /^[A-Z0-9]{2,10}$/;
+
+/** Monnaie (« fiat ») ou cryptomonnaie (D31). */
+export const CURRENCY_KINDS = ['FIAT', 'CRYPTO'] as const;
+export type CurrencyKind = (typeof CURRENCY_KINDS)[number];
+export const CURRENCY_KIND_LABELS: Record<CurrencyKind, string> = {
+  FIAT: 'Monnaie',
+  CRYPTO: 'Cryptomonnaie',
+};
+export const CURRENCY_KIND_PLURAL_LABELS: Record<CurrencyKind, string> = {
+  FIAT: 'Monnaies',
+  CRYPTO: 'Cryptomonnaies',
+};
+/** Code d'une monnaie : ISO 4217 (3 lettres). Code d'une crypto : 2 à 10 lettres ou chiffres. */
+export const CURRENCY_KIND_CODE_PATTERNS: Record<CurrencyKind, RegExp> = {
+  FIAT: /^[A-Z]{3}$/,
+  CRYPTO: /^[A-Z0-9]{2,10}$/,
+};
+/** Décimales des montants : 0 à 8 ; proposées par défaut à la création. */
+export const MAX_CURRENCY_DECIMALS = 8;
+export const DEFAULT_CURRENCY_DECIMALS: Record<CurrencyKind, number> = { FIAT: 2, CRYPTO: 8 };
+
+/** Logo d'une devise : PNG, JPEG, WebP ou SVG, 200 Ko au plus. */
+export const CURRENCY_LOGO_MAX_BYTES = 200 * 1024;
+export const CURRENCY_LOGO_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/svg+xml',
+] as const;
+export type CurrencyLogoType = (typeof CURRENCY_LOGO_TYPES)[number];
 
 export const SITE_SETTING_KEYS = [
   'PRICING_GRID',

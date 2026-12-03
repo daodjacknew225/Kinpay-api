@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import {
+  FEE_PAYERS,
   CURRENCY_CODE_PATTERN,
+  CURRENCY_KINDS,
+  CURRENCY_KIND_CODE_PATTERNS,
+  DEFAULT_CURRENCY_DECIMALS,
   FEE_OPERATIONS,
+  MAX_CURRENCY_DECIMALS,
   FEE_TIER_TYPES,
   KYC_LEVELS,
   MAX_FEE_TIERS,
@@ -27,12 +32,14 @@ function optionalDecimal(pattern: RegExp, message: string) {
   );
 }
 
-const AMOUNT = /^\d{1,16}(\.\d{1,2})?$/;
-const AMOUNT_MESSAGE = 'Montant invalide : nombre positif, 2 décimales au plus.';
+// Montants et taux : 8 décimales au plus ; la limite propre à chaque devise (2 pour CDF, 8 pour BTC)
+// est vérifiée par l'API au moment d'enregistrer (D31).
+const AMOUNT = /^\d{1,20}(\.\d{1,8})?$/;
+const AMOUNT_MESSAGE = 'Montant invalide : nombre positif, 8 décimales au plus.';
 const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 const PERCENT_MESSAGE = 'Pourcentage invalide : entre 0 et 100, 2 décimales au plus.';
-const RATE = /^\d{1,12}(\.\d{1,6})?$/;
-const RATE_MESSAGE = 'Taux invalide : nombre positif, 6 décimales au plus.';
+const RATE = /^\d{1,20}(\.\d{1,8})?$/;
+const RATE_MESSAGE = 'Taux invalide : nombre positif, 8 décimales au plus.';
 
 /** Montant facultatif (null = « à définir »), en chaîne décimale. */
 export const optionalAmountSchema = optionalDecimal(AMOUNT, AMOUNT_MESSAGE);
@@ -50,7 +57,10 @@ export const currencyCodeSchema = z
   .string({ error: 'Le code de la devise est obligatoire.' })
   .trim()
   .toUpperCase()
-  .regex(CURRENCY_CODE_PATTERN, 'Code ISO à 3 lettres, par exemple EUR.');
+  .regex(
+    CURRENCY_CODE_PATTERN,
+    'Code invalide : 2 à 10 lettres ou chiffres, par exemple EUR ou USDT.',
+  );
 
 const currencyNameSchema = z
   .string({ error: 'Le nom de la devise est obligatoire.' })
@@ -64,11 +74,32 @@ const currencySymbolSchema = z
   .min(1, 'Le symbole est obligatoire.')
   .max(5, 'Le symbole ne doit pas dépasser 5 caractères.');
 
-export const createCurrencySchema = z.object({
-  code: currencyCodeSchema,
-  name: currencyNameSchema,
-  symbol: currencySymbolSchema,
-});
+/** Messages du code selon le type (D31). */
+const CODE_MESSAGES = {
+  FIAT: 'Code ISO à 3 lettres, par exemple EUR.',
+  CRYPTO: 'Code de 2 à 10 lettres ou chiffres, par exemple BTC ou USDT.',
+} as const;
+
+/** Ajout d'une devise : type, code, nom, symbole et décimales ne changent plus ensuite (sauf nom et symbole). */
+export const createCurrencySchema = z
+  .object({
+    kind: z.enum(CURRENCY_KINDS, { error: 'Type de devise inconnu.' }).default('FIAT'),
+    code: currencyCodeSchema,
+    name: currencyNameSchema,
+    symbol: currencySymbolSchema,
+    decimals: z
+      .number({ error: 'Nombre de décimales invalide.' })
+      .int('Nombre de décimales invalide.')
+      .min(0, 'Nombre de décimales invalide.')
+      .max(MAX_CURRENCY_DECIMALS, `${MAX_CURRENCY_DECIMALS} décimales au plus.`)
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!CURRENCY_KIND_CODE_PATTERNS[v.kind].test(v.code)) {
+      ctx.addIssue({ code: 'custom', path: ['code'], message: CODE_MESSAGES[v.kind] });
+    }
+  })
+  .transform((v) => ({ ...v, decimals: v.decimals ?? DEFAULT_CURRENCY_DECIMALS[v.kind] }));
 export type CreateCurrencyInput = z.infer<typeof createCurrencySchema>;
 
 /** Deux montants facultatifs : le premier ne dépasse pas le second. */
@@ -119,6 +150,10 @@ export const feeTierSchema = z
   .refine((t) => t.type !== 'PERCENT' || Number(t.value) <= 100, {
     path: ['value'],
     message: 'Un pourcentage doit être compris entre 0 et 100.',
+  })
+  .refine((t) => t.type !== 'PERCENT' || /^\d+(\.\d{1,2})?$/.test(t.value), {
+    path: ['value'],
+    message: 'Un pourcentage a 2 décimales au plus.',
   });
 export type FeeTierInput = z.infer<typeof feeTierSchema>;
 
@@ -130,6 +165,8 @@ export const feeRowSchema = z
   .object({
     operation: z.enum(FEE_OPERATIONS, { error: 'Opération inconnue.' }),
     tiers: z.array(feeTierSchema).max(MAX_FEE_TIERS, `${MAX_FEE_TIERS} plages au plus.`),
+    /** Qui paie les frais : modifiable seulement pour certaines opérations (Paiement NFC, D34). */
+    payer: z.enum(FEE_PAYERS, { error: 'Payeur inconnu.' }).optional(),
   })
   .superRefine((row, ctx) => {
     row.tiers.forEach((tier, index) => {

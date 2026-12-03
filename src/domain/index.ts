@@ -11,3 +11,5 @@ export * from './schemas/auth';
 export * from './schemas/roles';
 export * from './schemas/audit';
 export * from './schemas/settings';
+export * from './schemas/accounts';
+export * from './schemas/nfc';

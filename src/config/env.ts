@@ -36,6 +36,8 @@ const schema = z.object({
 
   // Taux du marché (D28) : ExchangeRate-API, accès libre sans clé
   RATE_API_URL: z.url().default('https://open.er-api.com/v6/latest'),
+  // Cours des cryptomonnaies (D31) : CoinGecko, accès public sans clé
+  CRYPTO_RATE_API_URL: z.url().default('https://api.coingecko.com/api/v3'),
 });
 
 export type Env = z.infer<typeof schema>;

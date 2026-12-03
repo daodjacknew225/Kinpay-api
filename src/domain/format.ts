@@ -45,6 +45,48 @@ export function maskIp(ip: string | null | undefined): string {
   return 'x';
 }
 
+/**
+ * Numéro congolais saisi librement → E.164 : « 081 234 5678 », « 00243812345678 », « 812345678 »
+ * → « +243812345678 ». Une saisie non reconnue est renvoyée nettoyée (la validation la refusera).
+ */
+export function normalizePhone(value: string): string {
+  const digits = value.replace(/[\s.\-()]/g, '');
+  if (/^\+\d+$/.test(digits)) return digits;
+  if (/^00243\d{9}$/.test(digits)) return `+${digits.slice(2)}`;
+  if (/^243\d{9}$/.test(digits)) return `+${digits}`;
+  if (/^0\d{9}$/.test(digits)) return `+243${digits.slice(1)}`;
+  if (/^\d{9}$/.test(digits)) return `+243${digits}`;
+  return digits;
+}
+
+/** Identifiant NFC saisi librement (« 04:a2-3b 1c… ») → hexadécimal majuscule sans séparateur. */
+export function normalizeNfcUid(value: string): string {
+  return value.replace(/[\s:.-]/g, '').toUpperCase();
+}
+
+/** « 04A23B1C5D6E80 » → « 04:A2:3B:1C:5D:6E:80 ». */
+export function formatNfcUid(uid: string): string {
+  return uid.match(/.{1,2}/g)?.join(':') ?? uid;
+}
+
+/** « +243814452010 » → « +243 81 445 2010 » ; autre format : inchangé. */
+export function formatPhone(e164: string): string {
+  const m = /^\+243(\d{2})(\d{3})(\d{4})$/.exec(e164);
+  return m ? `+243 ${m[1]} ${m[2]} ${m[3]}` : e164;
+}
+
+/** Nom affiché d'un compte : raison sociale d'un marchand, sinon « Prénom Nom ». */
+export function accountDisplayName(a: {
+  type: string;
+  firstName: string | null;
+  lastName: string | null;
+  businessName: string | null;
+}): string {
+  const person = [a.firstName, a.lastName].filter(Boolean).join(' ').trim();
+  if (a.type === 'MERCHANT' && a.businessName) return a.businessName;
+  return person || a.businessName || 'Sans nom';
+}
+
 /** Affiche uniquement les 4 derniers caractères d'un numéro de pièce : « •••• 4821 ». */
 export function maskIdNumber(last4: string): string {
   return `•••• ${last4}`;
@@ -113,14 +155,22 @@ export function formatAge(date: Date | string, now: Date = new Date()): string {
   return `${Math.floor(hours / 24)} j`;
 }
 
-/** Nombre au format fr-CD : 1248 → « 1 248 ». */
-export function formatNumber(value: number): string {
-  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 }).format(value);
+/** Nombre au format fr-CD : 1248 → « 1 248 » ; 2 décimales au plus, sauf indication (crypto : 8). */
+export function formatNumber(value: number, maxDecimals = 2): string {
+  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: maxDecimals }).format(value);
 }
 
-/** Montant : 25000 CDF → « 25 000 FC » ; 1230 USD → « 1 230 $ » ; autre devise : son symbole, sinon son code. */
-export function formatMoney(value: number | string, currency: string, symbol?: string): string {
+/**
+ * Montant : 25000 CDF → « 25 000 FC » ; 1230 USD → « 1 230 $ » ; 0.00012 BTC (8 décimales) → « 0,00012 ₿ ».
+ * Autre devise : son symbole, sinon son code.
+ */
+export function formatMoney(
+  value: number | string,
+  currency: string,
+  symbol?: string,
+  decimals = 2,
+): string {
   const n = typeof value === 'string' ? Number(value) : value;
   const sign = symbol ?? (currency === 'CDF' ? 'FC' : currency === 'USD' ? '$' : currency);
-  return `${formatNumber(n)} ${sign}`;
+  return `${formatNumber(n, decimals)} ${sign}`;
 }

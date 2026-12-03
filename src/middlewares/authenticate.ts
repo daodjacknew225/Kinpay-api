@@ -31,8 +31,9 @@ export async function loadAuthenticatedAdmin(adminId: string): Promise<Authentic
   );
 
   if (!admin.lastActiveAt || Date.now() - admin.lastActiveAt.getTime() > ACTIVITY_THROTTLE_MS) {
-    // Mise à jour de la « dernière activité », sans bloquer la requête.
-    void prisma()
+    // « Dernière activité » (au plus une fois par minute), enregistrée AVANT l'action :
+    // faite en parallèle, elle entrait en conflit avec la transaction de l'action (erreur 1020).
+    await prisma()
       .admin.update({ where: { id: admin.id }, data: { lastActiveAt: new Date() } })
       .catch(() => undefined);
   }

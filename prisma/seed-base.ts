@@ -43,6 +43,8 @@ export const SEED_ROLES: RoleSeed[] = [
       'AUDIT:VIEW',
       'SUPPORT:VIEW',
       'SUPPORT:EDIT',
+      'NFC:VIEW',
+      'NFC:EDIT',
     ],
   },
   {
@@ -61,6 +63,8 @@ export const SEED_ROLES: RoleSeed[] = [
       'AUDIT:VIEW',
       'SUPPORT:VIEW',
       'SUPPORT:EDIT',
+      'NFC:VIEW',
+      'NFC:EDIT',
     ],
   },
   {
@@ -76,13 +80,21 @@ export const SEED_ROLES: RoleSeed[] = [
       'FEES:EDIT',
       'MODULES:VIEW',
       'AUDIT:VIEW',
+      'NFC:VIEW',
     ],
   },
   {
     key: null,
     name: 'Support',
     description: 'Répond aux clients et consulte leurs comptes',
-    permissions: ['DASHBOARD:VIEW', 'ACCOUNTS:VIEW', 'KYC:VIEW', 'SUPPORT:VIEW', 'SUPPORT:EDIT'],
+    permissions: [
+      'DASHBOARD:VIEW',
+      'ACCOUNTS:VIEW',
+      'KYC:VIEW',
+      'SUPPORT:VIEW',
+      'SUPPORT:EDIT',
+      'NFC:VIEW',
+    ],
   },
 ];
 
@@ -99,7 +111,7 @@ export const SEED_MODULES = [
 ] as const;
 
 export async function seedBase(db: PrismaClient): Promise<void> {
-  // Permissions : 11 écrans × 4 actions
+  // Permissions : 12 écrans × 4 actions
   for (const p of ALL_PERMISSIONS) {
     await db.permission.upsert({
       where: { screen_action: { screen: p.screen, action: p.action } },

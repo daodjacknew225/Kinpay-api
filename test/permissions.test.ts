@@ -50,14 +50,20 @@ describe('Permissions vérifiées côté serveur', () => {
         .find((r) => r.name === name)!
         .permissions.map((p) => `${p.permission.screen}:${p.permission.action}`)
         .sort();
-    expect(keys('Super Admin')).toHaveLength(44);
+    expect(keys('Super Admin')).toHaveLength(48);
     expect(keys('Support')).toEqual([
       'ACCOUNTS:VIEW',
       'DASHBOARD:VIEW',
       'KYC:VIEW',
+      'NFC:VIEW',
       'SUPPORT:EDIT',
       'SUPPORT:VIEW',
     ]);
+    // Puces NFC (D34) : Opérations et Conformité modifient, Finance et Support consultent
+    expect(keys('Opérations')).toEqual(expect.arrayContaining(['NFC:VIEW', 'NFC:EDIT']));
+    expect(keys('Conformité')).toEqual(expect.arrayContaining(['NFC:VIEW', 'NFC:EDIT']));
+    expect(keys('Finance')).toContain('NFC:VIEW');
+    expect(keys('Finance')).not.toContain('NFC:EDIT');
     expect(keys('Conformité')).not.toContain('MODULES:VIEW');
     expect(keys('Conformité')).toContain('KYC:APPROVE');
     expect(keys('Finance')).toEqual(

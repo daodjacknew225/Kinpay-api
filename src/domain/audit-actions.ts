@@ -35,11 +35,24 @@ export const AUDIT_ACTIONS = {
   ACCOUNT_UNBLOCKED: { type: 'ACCOUNT', label: 'Compte débloqué' },
   ACCOUNT_PIN_RESET: { type: 'ACCOUNT', label: 'Code PIN réinitialisé' },
   ACCOUNT_NOTE_ADDED: { type: 'ACCOUNT', label: 'Note interne ajoutée' },
+  ACCOUNTS_EXPORTED: { type: 'ACCOUNT', label: 'Comptes exportés (CSV)' },
+  ACCOUNT_PHOTO_UPDATED: { type: 'ACCOUNT', label: 'Photo du compte modifiée' },
 
   // KYC (sprint 2)
   KYC_APPROVED: { type: 'KYC', label: 'Dossier validé' },
   KYC_REJECTED: { type: 'KYC', label: 'Dossier refusé' },
   KYC_INFO_REQUESTED: { type: 'KYC', label: 'Complément demandé' },
+
+  // Puces NFC (D34)
+  NFC_CHIP_REGISTERED: { type: 'NFC', label: 'Puce NFC enregistrée' },
+  NFC_CHIP_LABEL_UPDATED: { type: 'NFC', label: 'Libellé de puce NFC modifié' },
+  NFC_CHIP_UID_CHANGED: { type: 'NFC', label: 'Identifiant NFC modifié' },
+  NFC_CHIP_REPLACED: { type: 'NFC', label: 'Puce NFC remplacée' },
+  NFC_CHIP_SUSPENDED: { type: 'NFC', label: 'Puce NFC suspendue' },
+  NFC_CHIP_REACTIVATED: { type: 'NFC', label: 'Puce NFC réactivée' },
+  NFC_CHIP_BLOCKED: { type: 'NFC', label: 'Puce NFC bloquée' },
+  NFC_CHIP_UNBLOCKED: { type: 'NFC', label: 'Puce NFC débloquée' },
+  NFC_CHIP_DEACTIVATED: { type: 'NFC', label: 'Puce NFC désactivée définitivement' },
 
   // Paramètres (sprint 3)
   CURRENCY_CREATED: { type: 'SETTINGS', label: 'Devise ajoutée' },

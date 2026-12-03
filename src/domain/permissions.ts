@@ -15,6 +15,7 @@ export const SCREENS = [
   'AUDIT',
   'SUPPORT',
   'SITE_CONTENT',
+  'NFC',
 ] as const;
 export type Screen = (typeof SCREENS)[number];
 
@@ -30,6 +31,7 @@ export const SCREEN_LABELS: Record<Screen, string> = {
   AUDIT: "Journal d'audit",
   SUPPORT: 'Support',
   SITE_CONTENT: 'Contenu du site',
+  NFC: 'Puces NFC',
 };
 
 export const PERMISSION_ACTIONS = ['VIEW', 'EDIT', 'APPROVE', 'DELETE'] as const;
@@ -59,7 +61,7 @@ export function parsePermissionKey(key: PermissionKey): PermissionRef {
   return { screen, action };
 }
 
-/** Toutes les combinaisons écran × action (44). */
+/** Toutes les combinaisons écran × action (48). */
 export const ALL_PERMISSIONS: readonly PermissionRef[] = SCREENS.flatMap((screen) =>
   PERMISSION_ACTIONS.map((action) => ({ screen, action })),
 );

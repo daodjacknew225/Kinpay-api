@@ -228,7 +228,7 @@ describe('Profil et changement de mot de passe forcé', () => {
       initials: 'TA',
       role: { name: 'Super Admin', key: 'SUPER_ADMIN' },
     });
-    expect(res.body.permissions).toHaveLength(44);
+    expect(res.body.permissions).toHaveLength(48);
     expect(res.body.counters).toEqual({ kycPending: 0 });
   });
 

@@ -16,7 +16,7 @@ export async function get(req: Request, res: Response): Promise<void> {
   res.json(await service.getSettings(currentAdmin(req)));
 }
 
-function codeParam(req: Request): string {
+export function codeParam(req: Request): string {
   const code = currencyCodeSchema.safeParse(param(req, 'code'));
   if (!code.success) throw AppError.notFound();
   return code.data;
@@ -24,6 +24,23 @@ function codeParam(req: Request): string {
 
 export async function currencyDetail(req: Request, res: Response): Promise<void> {
   res.json(await service.getCurrencyDetail(codeParam(req), currentAdmin(req)));
+}
+
+/** PUT /admin/settings/currencies/:code/logo — corps brut (image/png, image/jpeg, image/webp, image/svg+xml). */
+export async function uploadLogo(req: Request, res: Response): Promise<void> {
+  res.json(
+    await service.setCurrencyLogo(
+      codeParam(req),
+      req.get('content-type'),
+      req.body,
+      requestContext(req),
+    ),
+  );
+}
+
+export async function removeLogo(req: Request, res: Response): Promise<void> {
+  await service.removeCurrencyLogo(codeParam(req), requestContext(req));
+  res.status(204).end();
 }
 
 export async function marketRate(req: Request, res: Response): Promise<void> {

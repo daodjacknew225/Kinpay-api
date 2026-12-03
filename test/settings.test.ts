@@ -28,7 +28,7 @@ describe('Lecture des paramètres', () => {
       expect.objectContaining({ code: 'USD', isDefault: false, isActive: true }),
     ]);
     expect(res.body.exchangeRate).toEqual({ current: null, history: [] });
-    expect(res.body.fees).toHaveLength(16); // 8 opérations × 2 devises
+    expect(res.body.fees).toHaveLength(18); // 9 opérations × 2 devises
     expect(res.body.fees[0]).toMatchObject({
       operation: 'P2P_TRANSFER',
       currency: 'CDF',
@@ -117,7 +117,7 @@ describe('Taux de change', () => {
     expect(eur.status).toBe(200);
     expect(eur.body.isReference).toBe(false);
     expect(eur.body.rate.current).toMatchObject({ base: 'EUR', quote: 'CDF', buy: '3100' });
-    expect(eur.body.fees).toHaveLength(8);
+    expect(eur.body.fees).toHaveLength(9);
     expect(eur.body.limits).toHaveLength(3);
 
     const cdf = await request(app)
@@ -349,13 +349,16 @@ describe('Devises', () => {
     const settings = await request(app).get('/api/admin/settings').set(auth);
     expect(settings.body.currencies).toContainEqual({
       code: 'EUR',
+      kind: 'FIAT',
       name: 'Euro',
       symbol: '€',
+      decimals: 2,
+      logoUrl: null,
       isDefault: false,
       isActive: true,
     });
     const eurFees = settings.body.fees.filter((f: { currency: string }) => f.currency === 'EUR');
-    expect(eurFees).toHaveLength(8);
+    expect(eurFees).toHaveLength(9);
     expect(eurFees[0]).toMatchObject({ operation: 'P2P_TRANSFER', tiers: [], payer: 'SENDER' });
     expect(
       settings.body.limits.filter((l: { currency: string }) => l.currency === 'EUR'),
@@ -463,5 +466,240 @@ describe('Modules', () => {
       .set(auth)
       .send({ enabled: true });
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe('Cryptomonnaies (D31)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    clearMarketRateCache();
+  });
+
+  async function addBtc(auth: Record<string, string>) {
+    return request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ kind: 'CRYPTO', code: 'btc', name: 'Bitcoin', symbol: '₿' });
+  }
+
+  it('ajoute une crypto avec 8 décimales par défaut ; code de 2 à 10 caractères', async () => {
+    const { auth } = await loginAs('Super Admin');
+    expect((await addBtc(auth)).status).toBe(201);
+    const usdt = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ kind: 'CRYPTO', code: 'USDT', name: 'Tether', symbol: 'USDT', decimals: 6 });
+    expect(usdt.status).toBe(201);
+
+    const settings = await request(app).get('/api/admin/settings').set(auth);
+    expect(settings.body.currencies.map((c: { code: string }) => c.code)).toEqual([
+      'CDF',
+      'USD',
+      'BTC',
+      'USDT',
+    ]);
+    expect(settings.body.currencies).toContainEqual(
+      expect.objectContaining({ code: 'BTC', kind: 'CRYPTO', decimals: 8, logoUrl: null }),
+    );
+    expect(settings.body.currencies).toContainEqual(
+      expect.objectContaining({ code: 'USDT', kind: 'CRYPTO', decimals: 6 }),
+    );
+    const log = await db.auditLog.findFirstOrThrow({
+      where: { action: 'CURRENCY_CREATED', targetId: 'BTC' },
+    });
+    expect(log.detail).toContain('Cryptomonnaie');
+
+    // Une monnaie garde un code ISO à 3 lettres ; une crypto refuse un code trop long
+    const fiat = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ kind: 'FIAT', code: 'USDC', name: 'X', symbol: 'X' });
+    expect(fiat.body.error.fields.code).toContain('3 lettres');
+    const long = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ kind: 'CRYPTO', code: 'ABCDEFGHIJK', name: 'X', symbol: 'X' });
+    expect(long.status).toBe(400);
+    const tooPrecise = await request(app)
+      .post('/api/admin/settings/currencies')
+      .set(auth)
+      .send({ kind: 'CRYPTO', code: 'ETH', name: 'Ether', symbol: 'Ξ', decimals: 9 });
+    expect(tooPrecise.status).toBe(400);
+  });
+
+  it('frais et plafonds respectent les décimales de la devise', async () => {
+    const { auth } = await loginAs('Super Admin');
+    await addBtc(auth);
+    const fees = (currency: string, value: string) =>
+      request(app)
+        .put('/api/admin/settings/fees')
+        .set(auth)
+        .send({
+          currency,
+          fees: [{ operation: 'AIRTIME', tiers: [{ from: '0', type: 'FIXED', value }] }],
+        });
+
+    expect((await fees('BTC', '0,00012')).status).toBe(200);
+    const log = await db.auditLog.findFirstOrThrow({
+      where: { action: 'FEES_UPDATED', targetId: 'AIRTIME:BTC' },
+    });
+    expect(log.detail).toMatch(/0 : 0,00012 ₿$/);
+
+    const cdf = await fees('CDF', '0.005');
+    expect(cdf.status).toBe(400);
+    expect(cdf.body.error).toMatchObject({
+      code: 'CURRENCY_DECIMALS',
+      message: 'CDF : 2 décimales au plus.',
+    });
+
+    const limits = await request(app)
+      .put('/api/admin/settings/limits')
+      .set(auth)
+      .send({
+        currency: 'BTC',
+        limits: [{ level: 1, perTransaction: '0.5', perDay: '1.23456789', maxBalance: null }],
+      });
+    expect(limits.status).toBe(200);
+    const row = await db.kycLevelLimit.findUniqueOrThrow({
+      where: { level_currency: { level: 1, currency: 'BTC' } },
+    });
+    expect(row.perDay?.toString()).toBe('1.23456789');
+  });
+
+  it('cours du marché : CoinGecko (USD) × ExchangeRate-API (USD → CDF)', async () => {
+    const { auth } = await loginAs('Super Admin');
+    await addBtc(auth);
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      const body = url.includes('/search?')
+        ? {
+            coins: [
+              { id: 'bitcoin-fake', name: 'Faux', symbol: 'BTC', market_cap_rank: 900 },
+              { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', market_cap_rank: 1 },
+              { id: 'wrapped', name: 'Wrapped', symbol: 'WBTC', market_cap_rank: 20 },
+            ],
+          }
+        : url.includes('/simple/price?')
+          ? { bitcoin: { usd: 50000, last_updated_at: 1796291646 } }
+          : { result: 'success', time_last_update_unix: 1796169752, rates: { CDF: 2850 } };
+      return { ok: true, status: 200, json: async () => body } as Response;
+    });
+
+    const res = await request(app).get('/api/admin/settings/currencies/BTC/market-rate').set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      base: 'BTC',
+      quote: 'CDF',
+      rate: '142500000',
+      providerUpdatedAt: new Date(1796291646 * 1000).toISOString(),
+      provider: 'CoinGecko (Bitcoin)',
+      providerUrl: 'https://www.coingecko.com',
+    });
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain('https://api.coingecko.com/api/v3/search?query=BTC');
+    expect(urls).toContain(
+      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_last_updated_at=true',
+    );
+
+    // Le taux repris du marché s'enregistre (8 décimales acceptées)
+    await request(app)
+      .post('/api/admin/settings/exchange-rates')
+      .set(auth)
+      .send({ base: 'BTC', buy: '142499999.12345678', sell: '142500000', source: 'API' })
+      .expect(204);
+    const saved = await db.exchangeRate.findFirstOrThrow({ where: { base: 'BTC' } });
+    expect(saved.buy.toString()).toBe('142499999.12345678');
+  });
+
+  it('symbole inconnu de CoinGecko : taux du marché indisponible', async () => {
+    const { auth } = await loginAs('Super Admin');
+    await addBtc(auth);
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ coins: [] }) } as Response);
+    const res = await request(app).get('/api/admin/settings/currencies/BTC/market-rate').set(auth);
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe('MARKET_RATE_UNAVAILABLE');
+  });
+});
+
+describe('Logos des devises (D31)', () => {
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(64, 1),
+  ]);
+
+  it('téléverse, sert publiquement, remplace et retire un logo ; journalise', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const up = await request(app)
+      .put('/api/admin/settings/currencies/USD/logo')
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(up.status).toBe(200);
+    expect(up.body.logoUrl).toMatch(/^\/api\/public\/currencies\/USD\/logo\?v=[0-9a-f]{12}$/);
+
+    // Lecture publique, sans jeton
+    const logo = await request(app).get(up.body.logoUrl);
+    expect(logo.status).toBe(200);
+    expect(logo.headers['content-type']).toBe('image/png');
+    expect(logo.headers['cache-control']).toBe('public, max-age=86400');
+    expect(Buffer.compare(logo.body as Buffer, PNG)).toBe(0);
+
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#1D5BD6"/></svg>',
+    );
+    const replaced = await request(app)
+      .put('/api/admin/settings/currencies/USD/logo')
+      .set(auth)
+      .set('Content-Type', 'image/svg+xml')
+      .send(svg);
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.logoUrl).not.toBe(up.body.logoUrl);
+    const svgLogo = await request(app).get(replaced.body.logoUrl);
+    expect(svgLogo.headers['content-type']).toBe('image/svg+xml');
+    expect(svgLogo.headers['content-security-policy']).toContain('sandbox');
+
+    await request(app).delete('/api/admin/settings/currencies/USD/logo').set(auth).expect(204);
+    expect((await request(app).get('/api/public/currencies/USD/logo')).status).toBe(404);
+    const details = (
+      await db.auditLog.findMany({
+        where: { action: 'CURRENCY_UPDATED', targetId: 'USD' },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).map((l) => l.detail);
+    expect(details).toEqual(['Logo ajouté', 'Logo remplacé', 'Logo retiré']);
+  });
+
+  it('refuse un faux PNG, un SVG avec script, un type non pris en charge et un fichier trop lourd', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const send = (type: string, body: Buffer) =>
+      request(app)
+        .put('/api/admin/settings/currencies/USD/logo')
+        .set(auth)
+        .set('Content-Type', type)
+        .send(body);
+    const fake = await send('image/png', Buffer.from('pas une image'));
+    expect(fake.status).toBe(400);
+    expect(fake.body.error.code).toBe('CURRENCY_LOGO_INVALID');
+    const script = await send(
+      'image/svg+xml',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+    );
+    expect(script.body.error.code).toBe('CURRENCY_LOGO_INVALID');
+    expect((await send('image/gif', Buffer.from('GIF89a'))).status).toBe(400);
+    const big = await send('image/png', Buffer.concat([PNG, Buffer.alloc(210 * 1024)]));
+    expect(big.status).toBe(413);
+    expect(big.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('exige « Devises et taux : modifier »', async () => {
+    const { auth } = await loginWithPermissions('Lecteur devises', ['CURRENCIES:VIEW']);
+    const res = await request(app)
+      .put('/api/admin/settings/currencies/USD/logo')
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(res.status).toBe(403);
   });
 });

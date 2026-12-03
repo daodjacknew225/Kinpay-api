@@ -23,6 +23,8 @@ tags:
   - name: Authentification
   - name: Rôles
   - name: Administrateurs
+  - name: Comptes
+  - name: Puces NFC
   - name: Paramètres
   - name: Audit
   - name: Public
@@ -469,11 +471,71 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/settings/currencies/{code}/logo:
+    put:
+      tags:
+        - Paramètres
+      summary: Remplace le logo de la devise (image envoyée telle quelle, 200 Ko au plus)
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Devise avec la nouvelle adresse du logo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Currency'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Paramètres
+      summary: Retire le logo de la devise
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      responses:
+        '204':
+          description: Logo retiré
+        '404':
+          $ref: '#/components/responses/Error'
   /admin/settings/currencies/{code}/market-rate:
     get:
       tags:
         - Paramètres
-      summary: Taux du marché 1 {code} → CDF (ExchangeRate-API, mis à jour chaque jour, cache 1 h)
+      summary: Taux du marché 1 {code} → CDF (monnaie - ExchangeRate-API, cache 1 h ; crypto - CoinGecko en USD × USD → CDF, cache 10 min)
       x-permission: CURRENCIES:VIEW
       parameters:
         - in: path
@@ -586,6 +648,480 @@ paths:
           description: Module mis à jour
         '404':
           $ref: '#/components/responses/Error'
+  /admin/accounts:
+    get:
+      tags:
+        - Comptes
+      summary: Comptes d'un type (clients, agents ou marchands), filtrés et paginés, avec les compteurs des onglets
+      x-permission: ACCOUNTS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/AccountType'
+        - $ref: '#/components/parameters/AccountStatus'
+        - $ref: '#/components/parameters/AccountKycLevel'
+        - $ref: '#/components/parameters/AccountSince'
+        - $ref: '#/components/parameters/AccountSearch'
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de comptes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountList'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - Comptes
+      summary: Crée un compte (niveau KYC 0, actif, code PIN à choisir à la première connexion)
+      x-permission: ACCOUNTS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountInput'
+      responses:
+        '201':
+          description: Compte créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedId'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/export.csv:
+    get:
+      tags:
+        - Comptes
+      summary: Export CSV avec les filtres de la liste (séparateur « ; », UTF-8 avec BOM) ; l'export est journalisé
+      x-permission: ACCOUNTS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/AccountType'
+        - $ref: '#/components/parameters/AccountStatus'
+        - $ref: '#/components/parameters/AccountKycLevel'
+        - $ref: '#/components/parameters/AccountSince'
+        - $ref: '#/components/parameters/AccountSearch'
+      responses:
+        '200':
+          description: Fichier CSV
+          content:
+            text/csv:
+              schema:
+                type: string
+  /admin/accounts/{id}:
+    get:
+      tags:
+        - Comptes
+      summary: Fiche d'un compte (identité, KYC et plafonds, historique administratif, notes internes)
+      x-permission: ACCOUNTS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Fiche du compte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDetail'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/block:
+    post:
+      tags:
+        - Comptes
+      summary: Bloque un compte (motif obligatoire)
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockAccountInput'
+      responses:
+        '204':
+          description: Compte bloqué
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/unblock:
+    post:
+      tags:
+        - Comptes
+      summary: Débloque un compte
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountActionCommentInput'
+      responses:
+        '204':
+          description: Compte débloqué
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/reset-pin:
+    post:
+      tags:
+        - Comptes
+      summary: Efface le code PIN ; le titulaire en choisit un nouveau à sa prochaine connexion
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountActionCommentInput'
+      responses:
+        '204':
+          description: Code PIN réinitialisé
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/photo:
+    put:
+      tags:
+        - Comptes
+      summary: Remplace la photo du compte (image envoyée telle quelle, 1 Mo au plus)
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Photo enregistrée
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Comptes
+      summary: Retire la photo téléversée (la fiche revient au selfie KYC ou aux initiales)
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Photo retirée
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/notes:
+    get:
+      tags:
+        - Comptes
+      summary: Notes internes d'un compte, de la plus récente à la plus ancienne
+      x-permission: ACCOUNTS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InternalNote'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - Comptes
+      summary: Ajoute une note interne (journalisée)
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNoteInput'
+      responses:
+        '201':
+          description: Note ajoutée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalNote'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/chips:
+    get:
+      tags:
+        - Puces NFC
+      summary: Puces NFC (filtres statut, client, recherche par identifiant, nom ou téléphone) avec les compteurs par statut
+      x-permission: NFC:VIEW
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/NfcChipStatus'
+        - in: query
+          name: accountId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de puces
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfcChipList'
+    post:
+      tags:
+        - Puces NFC
+      summary: Associe une nouvelle puce à un client (active d'emblée ; identifiant unique, même parmi les puces désactivées)
+      x-permission: NFC:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterNfcChipInput'
+      responses:
+        '201':
+          description: Puce enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfcChip'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/chips/{id}:
+    get:
+      tags:
+        - Puces NFC
+      summary: Une puce et son historique (journal d'audit)
+      x-permission: NFC:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Puce
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfcChipDetail'
+        '404':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+        - Puces NFC
+      summary: Modifie le libellé de la puce
+      x-permission: NFC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNfcChipInput'
+      responses:
+        '204':
+          description: Libellé modifié
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/chips/{id}/uid:
+    post:
+      tags:
+        - Puces NFC
+      summary: Corrige l'identifiant de la puce (double saisie et motif obligatoires)
+      x-permission: NFC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeNfcUidInput'
+      responses:
+        '204':
+          description: Identifiant modifié
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/chips/{id}/replace:
+    post:
+      tags:
+        - Puces NFC
+      summary: Remplace la puce par une nouvelle ; l'ancienne est désactivée définitivement
+      x-permission: NFC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceNfcChipInput'
+      responses:
+        '201':
+          description: Nouvelle puce
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfcChip'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/chips/{id}/status:
+    post:
+      tags:
+        - Puces NFC
+      summary: Suspendre, réactiver, bloquer, débloquer ou désactiver définitivement (motif obligatoire)
+      x-permission: NFC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NfcChipStatusInput'
+      responses:
+        '204':
+          description: Statut modifié
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/nfc/transactions:
+    get:
+      tags:
+        - Puces NFC
+      summary: Paiements NFC (vide tant que le moteur de paiement n'existe pas, phase 2) et frais prélevés par devise
+      x-permission: NFC:VIEW
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/NfcTransactionStatus'
+        - in: query
+          name: chipId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: accountId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: withFees
+          description: Seulement les paiements avec frais prélevés
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de paiements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfcTransactionList'
   /admin/audit:
     get:
       tags:
@@ -635,6 +1171,32 @@ paths:
             text/csv:
               schema:
                 type: string
+  /public/currencies/{code}/logo:
+    get:
+      tags:
+        - Public
+      summary: Logo d'une devise (public, mis en cache une journée ; SVG servi sans script)
+      security: []
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+      responses:
+        '200':
+          description: Image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/Error'
   /public/site-settings:
     get:
       tags:
@@ -751,6 +1313,35 @@ components:
       schema:
         type: string
         format: date-time
+    AccountType:
+      in: query
+      name: type
+      schema:
+        $ref: '#/components/schemas/AccountType'
+    AccountStatus:
+      in: query
+      name: status
+      schema:
+        $ref: '#/components/schemas/AccountStatus'
+    AccountKycLevel:
+      in: query
+      name: kycLevel
+      schema:
+        $ref: '#/components/schemas/AccountKycLevel'
+    AccountSince:
+      in: query
+      name: since
+      description: Inscrits depuis 7 ou 30 jours
+      schema:
+        type: string
+        enum: ['7', '30']
+    AccountSearch:
+      in: query
+      name: q
+      description: Nom, raison sociale, téléphone ou e-mail
+      schema:
+        type: string
+        maxLength: 100
   responses:
     Error:
       description: Erreur
@@ -814,6 +1405,7 @@ components:
         - AUDIT
         - SUPPORT
         - SITE_CONTENT
+        - NFC
     PermissionAction:
       type: string
       enum:
@@ -1010,6 +1602,7 @@ components:
         - ACCOUNT
         - SETTINGS
         - ROLES
+        - NFC
     AuditLog:
       type: object
       properties:
@@ -1189,9 +1782,13 @@ components:
         - DISABLED
     CurrencyCode:
       type: string
-      pattern: ^[A-Z]{3}$
-      description: Code ISO 4217 à 3 lettres (CDF, USD, EUR…)
+      pattern: ^[A-Z0-9]{2,10}$
+      description: Code ISO 4217 à 3 lettres pour une monnaie (CDF, USD), 2 à 10 lettres ou chiffres pour une crypto (BTC, USDT)
       example: CDF
+    CurrencyKind:
+      type: string
+      enum: [FIAT, CRYPTO]
+      description: Monnaie ou cryptomonnaie (D31)
     Decimal:
       type: string
       description: Nombre décimal en chaîne (« 2850.5 »). La virgule est acceptée en entrée.
@@ -1212,17 +1809,31 @@ components:
       type: object
       required:
         - code
+        - kind
         - name
         - symbol
+        - decimals
+        - logoUrl
         - isDefault
         - isActive
       properties:
         code:
           $ref: '#/components/schemas/CurrencyCode'
+        kind:
+          $ref: '#/components/schemas/CurrencyKind'
         name:
           type: string
         symbol:
           type: string
+        decimals:
+          type: integer
+          minimum: 0
+          maximum: 8
+          description: Décimales des montants (2 pour CDF, 8 pour BTC)
+        logoUrl:
+          type: string
+          nullable: true
+          description: Adresse publique du logo, avec un numéro de version ; null s'il n'y en a pas
         isDefault:
           type: boolean
         isActive:
@@ -1268,6 +1879,7 @@ components:
         - CURRENCY_EXCHANGE
         - BILL_PAYMENT
         - AIRTIME
+        - NFC_PAYMENT
     Fee:
       type: object
       required:
@@ -1450,6 +2062,10 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/FeeTier'
+        payer:
+          type: string
+          enum: [SENDER, MERCHANT, CLIENT]
+          description: Qui paie les frais ; modifiable seulement pour le paiement NFC (client ou marchand)
     UpdateFeesInput:
       type: object
       required:
@@ -1500,7 +2116,17 @@ components:
         - code
         - name
         - symbol
+      description: Type, code et décimales ne changent plus après la création.
       properties:
+        kind:
+          allOf:
+            - $ref: '#/components/schemas/CurrencyKind'
+          default: FIAT
+        decimals:
+          type: integer
+          minimum: 0
+          maximum: 8
+          description: Par défaut 2 pour une monnaie, 8 pour une crypto
         code:
           $ref: '#/components/schemas/CurrencyCode'
         name:
@@ -1587,3 +2213,605 @@ components:
           nullable: true
           items:
             $ref: '#/components/schemas/KycLimit'
+    AccountType:
+      type: string
+      enum: [CLIENT, AGENT, MERCHANT]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED]
+    AccountKycLevel:
+      type: integer
+      enum: [0, 1, 2]
+    CreatedId:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    AccountListItem:
+      type: object
+      required:
+        [id, type, displayName, email, phone, kycLevel, kycPending, status, createdAt, photoUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/AccountType'
+        displayName:
+          type: string
+          description: Raison sociale d'un marchand, sinon « Prénom Nom »
+        email:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          description: E.164 (« +243814452010 »)
+        kycLevel:
+          $ref: '#/components/schemas/AccountKycLevel'
+        kycPending:
+          type: boolean
+          description: Un dossier KYC attend une décision
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        createdAt:
+          type: string
+          format: date-time
+        photoUrl:
+          type: string
+          nullable: true
+          description: Photo (lien signé de 5 min) téléversée, sinon selfie du dossier KYC validé (avec « Validation KYC - voir ») ; null = initiales
+    AccountList:
+      type: object
+      required: [items, page, pageSize, total, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountListItem'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        counts:
+          type: object
+          description: Compteurs des onglets, avec les mêmes filtres (hors type)
+          required: [CLIENT, AGENT, MERCHANT]
+          properties:
+            CLIENT:
+              type: integer
+            AGENT:
+              type: integer
+            MERCHANT:
+              type: integer
+    AccountHistoryEntry:
+      type: object
+      required: [id, createdAt, action, actionLabel, detail, author]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+        actionLabel:
+          type: string
+        detail:
+          type: string
+          nullable: true
+        author:
+          type: string
+          nullable: true
+          description: null = application mobile ou auteur inconnu
+    InternalNote:
+      type: object
+      required: [id, body, createdAt, author]
+      properties:
+        id:
+          type: string
+          format: uuid
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        author:
+          type: string
+    AccountLimit:
+      type: object
+      required:
+        [currency, kind, name, symbol, logoUrl, decimals, perTransaction, perDay, maxBalance]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        kind:
+          $ref: '#/components/schemas/CurrencyKind'
+        name:
+          type: string
+        symbol:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+        decimals:
+          type: integer
+        perTransaction:
+          $ref: '#/components/schemas/NullableDecimal'
+        perDay:
+          $ref: '#/components/schemas/NullableDecimal'
+        maxBalance:
+          $ref: '#/components/schemas/NullableDecimal'
+    AccountKycDocument:
+      type: object
+      required: [kind, label, url]
+      properties:
+        kind:
+          type: string
+          enum: [ID_FRONT, ID_BACK, SELFIE, RCCM]
+        label:
+          type: string
+        url:
+          type: string
+          description: Lien signé valable 5 minutes
+    AccountKyc:
+      type: object
+      required: [level, idTypeLabel, idNumberMasked, approvedAt, approvedBy, documents]
+      properties:
+        level:
+          $ref: '#/components/schemas/AccountKycLevel'
+        idTypeLabel:
+          type: string
+        idNumberMasked:
+          type: string
+          example: '•••• 4821'
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        approvedBy:
+          type: string
+          nullable: true
+        documents:
+          type: array
+          nullable: true
+          description: 'null sans la permission « Validation KYC : voir »'
+          items:
+            $ref: '#/components/schemas/AccountKycDocument'
+    AccountDetail:
+      type: object
+      required:
+        - id
+        - type
+        - displayName
+        - firstName
+        - lastName
+        - businessName
+        - phone
+        - email
+        - birthDate
+        - address
+        - commune
+        - city
+        - status
+        - blockReason
+        - blockedAt
+        - kycLevel
+        - kycPending
+        - pinResetRequired
+        - createdAt
+        - createdBy
+        - photo
+        - lastLoginAt
+        - kyc
+        - limits
+        - history
+        - notes
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/AccountType'
+        displayName:
+          type: string
+        firstName:
+          type: string
+          nullable: true
+        lastName:
+          type: string
+          nullable: true
+        businessName:
+          type: string
+          nullable: true
+        phone:
+          type: string
+        email:
+          type: string
+          nullable: true
+        birthDate:
+          type: string
+          format: date
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        commune:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        blockReason:
+          type: string
+          nullable: true
+        blockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        kycLevel:
+          $ref: '#/components/schemas/AccountKycLevel'
+        kycPending:
+          type: boolean
+        pinResetRequired:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          nullable: true
+          description: null = compte créé depuis l'application mobile
+        photo:
+          type: object
+          nullable: true
+          description: Photo (lien signé de 5 min) téléversée par l'équipe, sinon selfie du dernier dossier KYC validé (avec « Validation KYC - voir ») ; null = initiales
+          required: [url, source]
+          properties:
+            url:
+              type: string
+            source:
+              type: string
+              enum: [UPLOAD, KYC]
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+        kyc:
+          allOf:
+            - $ref: '#/components/schemas/AccountKyc'
+          nullable: true
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountLimit'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountHistoryEntry'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/InternalNote'
+    CreateAccountInput:
+      type: object
+      required: [type, phone]
+      description: Prénom et nom obligatoires pour un client ou un agent ; raison sociale pour un marchand. Une chaîne vide vaut « non renseigné ».
+      properties:
+        type:
+          $ref: '#/components/schemas/AccountType'
+        firstName:
+          type: string
+          maxLength: 80
+        lastName:
+          type: string
+          maxLength: 80
+        businessName:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          description: Saisie libre (« 081 234 5678 », « +243 81 234 5678 »), stockée en E.164
+        email:
+          type: string
+        birthDate:
+          type: string
+          description: AAAA-MM-JJ
+        address:
+          type: string
+          maxLength: 255
+        commune:
+          type: string
+          maxLength: 80
+        city:
+          type: string
+          maxLength: 80
+    BlockAccountInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+    AccountActionCommentInput:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Commentaire facultatif repris dans le journal
+    CreateNoteInput:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    NfcChipStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, BLOCKED, DEACTIVATED]
+    NfcTransactionStatus:
+      type: string
+      enum: [SUCCEEDED, FAILED, CANCELLED]
+    NfcChipOwner:
+      type: object
+      required: [id, displayName, phone, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        phone:
+          type: string
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+    NfcChip:
+      type: object
+      required:
+        [
+          id,
+          uid,
+          label,
+          status,
+          statusReason,
+          statusChangedAt,
+          createdAt,
+          createdBy,
+          account,
+          replacedBy,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        uid:
+          type: string
+          description: Hexadécimal majuscule sans séparateur (4, 7 ou 10 octets)
+          example: 04A23B1C5D6E80
+        label:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/NfcChipStatus'
+        statusReason:
+          type: string
+          nullable: true
+        statusChangedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          nullable: true
+        account:
+          $ref: '#/components/schemas/NfcChipOwner'
+        replacedBy:
+          type: object
+          nullable: true
+          required: [id, uid]
+          properties:
+            id:
+              type: string
+              format: uuid
+            uid:
+              type: string
+    NfcChipList:
+      type: object
+      required: [items, page, pageSize, total, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NfcChip'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        counts:
+          type: object
+          required: [ACTIVE, SUSPENDED, BLOCKED, DEACTIVATED]
+          properties:
+            ACTIVE:
+              type: integer
+            SUSPENDED:
+              type: integer
+            BLOCKED:
+              type: integer
+            DEACTIVATED:
+              type: integer
+    NfcChipDetail:
+      allOf:
+        - $ref: '#/components/schemas/NfcChip'
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/AccountHistoryEntry'
+    NfcTransaction:
+      type: object
+      required:
+        [
+          id,
+          createdAt,
+          chip,
+          account,
+          merchant,
+          amount,
+          currency,
+          fee,
+          feePayer,
+          status,
+          failureReason,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        chip:
+          type: object
+          required: [id, uid, label]
+          properties:
+            id:
+              type: string
+              format: uuid
+            uid:
+              type: string
+            label:
+              type: string
+              nullable: true
+        account:
+          type: object
+          required: [id, displayName]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+        merchant:
+          type: object
+          nullable: true
+          required: [id, displayName]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        feePayer:
+          type: string
+          enum: [SENDER, MERCHANT, CLIENT]
+        status:
+          $ref: '#/components/schemas/NfcTransactionStatus'
+        failureReason:
+          type: string
+          nullable: true
+    NfcTransactionList:
+      type: object
+      required: [items, page, pageSize, total, feeTotals]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NfcTransaction'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        feeTotals:
+          type: array
+          items:
+            type: object
+            required: [currency, total]
+            properties:
+              currency:
+                $ref: '#/components/schemas/CurrencyCode'
+              total:
+                $ref: '#/components/schemas/Decimal'
+    RegisterNfcChipInput:
+      type: object
+      required: [accountId, uid]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        uid:
+          type: string
+          description: 'Saisie libre (séparateurs « : », « - » et espaces acceptés)'
+        label:
+          type: string
+          maxLength: 40
+    UpdateNfcChipInput:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 40
+          description: Chaîne vide = pas de libellé
+    ChangeNfcUidInput:
+      type: object
+      required: [uid, confirmUid, reason]
+      properties:
+        uid:
+          type: string
+        confirmUid:
+          type: string
+          description: Seconde saisie du nouvel identifiant (confirmation)
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+    ReplaceNfcChipInput:
+      type: object
+      required: [uid, confirmUid, reason]
+      properties:
+        uid:
+          type: string
+        confirmUid:
+          type: string
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+        label:
+          type: string
+          maxLength: 40
+          description: Par défaut, le libellé de l'ancienne puce
+    NfcChipStatusInput:
+      type: object
+      required: [action, reason]
+      properties:
+        action:
+          type: string
+          enum: [SUSPEND, REACTIVATE, BLOCK, UNBLOCK, DEACTIVATE]
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500

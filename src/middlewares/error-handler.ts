@@ -55,6 +55,14 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     }
   }
 
+  // Corps de requête trop volumineux (limite d'express.json ou d'express.raw)
+  if ((err as { type?: string }).type === 'entity.too.large') {
+    res.status(413).json({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: ERROR_MESSAGES.PAYLOAD_TOO_LARGE },
+    } satisfies ApiErrorBody);
+    return;
+  }
+
   // JSON mal formé envoyé par le client
   if (err instanceof SyntaxError && 'status' in err && (err as { status: number }).status === 400) {
     res.status(400).json({

@@ -2,13 +2,19 @@
  * Formes des réponses de l'API (DTO), partagées avec le front.
  */
 import type {
+  AccountStatus,
+  AccountType,
   AdminStatus,
   AuditType,
   CurrencyCode,
+  CurrencyKind,
   FeeOperation,
   FeePayer,
   FeeTierType,
+  KycDocumentKind,
   KycLevel,
+  NfcChipStatus,
+  NfcTransactionStatus,
   RateSource,
 } from './enums';
 import type { PermissionKey } from './permissions';
@@ -101,8 +107,14 @@ export interface AuditListResponse extends Paginated<AuditLogDto> {
 
 export interface CurrencyDto {
   code: CurrencyCode;
+  /** Monnaie ou cryptomonnaie (D31). */
+  kind: CurrencyKind;
   name: string;
   symbol: string;
+  /** Décimales des montants (2 pour CDF, 8 pour BTC). */
+  decimals: number;
+  /** Adresse publique du logo (avec un numéro de version), null s'il n'y en a pas. */
+  logoUrl: string | null;
   isDefault: boolean;
   isActive: boolean;
 }
@@ -154,7 +166,7 @@ export interface ModuleDto {
   updatedBy: string | null;
 }
 
-/** Taux du marché (ExchangeRate-API, D28) : 1 base = rate quote. */
+/** Taux du marché (ExchangeRate-API pour une monnaie, CoinGecko pour une crypto ; D28, D31) : 1 base = rate quote. */
 export interface MarketRateDto {
   base: CurrencyCode;
   quote: CurrencyCode;
@@ -188,4 +200,174 @@ export interface SettingsResponse {
   limits: KycLimitDto[] | null;
   /** Modules : écran MODULES. */
   modules: ModuleDto[] | null;
+}
+
+// ── Comptes : clients, agents, marchands (sprint 2) ──
+
+/** Ligne du tableau des comptes. */
+export interface AccountListItemDto {
+  id: string;
+  type: AccountType;
+  /** Raison sociale d'un marchand, sinon « Prénom Nom ». */
+  displayName: string;
+  email: string | null;
+  /** E.164 : « +243814452010 ». */
+  phone: string;
+  kycLevel: KycLevel;
+  /** Un dossier KYC attend une décision (en attente ou complément demandé). */
+  kycPending: boolean;
+  status: AccountStatus;
+  createdAt: string;
+  /** Photo (lien signé de 5 min), comme sur la fiche (D33) ; null = initiales. */
+  photoUrl: string | null;
+}
+
+export interface AccountListResponse extends Paginated<AccountListItemDto> {
+  /** Compteurs des onglets, avec les mêmes filtres (hors type). */
+  counts: Record<AccountType, number>;
+}
+
+/** Ligne de l'historique administratif d'un compte (tiré du journal d'audit). */
+export interface AccountHistoryEntryDto {
+  id: string;
+  createdAt: string;
+  action: string;
+  actionLabel: string;
+  detail: string | null;
+  /** « M. Lukusa » ; null = application mobile ou auteur inconnu. */
+  author: string | null;
+}
+
+export interface InternalNoteDto {
+  id: string;
+  body: string;
+  createdAt: string;
+  /** « M. Lukusa ». */
+  author: string;
+}
+
+/** Plafonds du niveau KYC du compte, pour une devise active ; null = à définir. */
+export interface AccountLimitDto {
+  currency: CurrencyCode;
+  kind: CurrencyKind;
+  name: string;
+  symbol: string;
+  logoUrl: string | null;
+  /** Décimales de la devise, pour l'affichage. */
+  decimals: number;
+  perTransaction: string | null;
+  perDay: string | null;
+  maxBalance: string | null;
+}
+
+export interface AccountKycDocumentDto {
+  kind: KycDocumentKind;
+  label: string;
+  /** Lien signé valable 5 minutes. */
+  url: string;
+}
+
+/** Dernier dossier KYC validé. */
+export interface AccountKycDto {
+  level: KycLevel;
+  idTypeLabel: string;
+  /** « •••• 4821 » */
+  idNumberMasked: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  /** null sans la permission « Validation KYC : voir ». */
+  documents: AccountKycDocumentDto[] | null;
+}
+
+/** GET /admin/accounts/:id */
+export interface AccountDetailDto {
+  id: string;
+  type: AccountType;
+  displayName: string;
+  firstName: string | null;
+  lastName: string | null;
+  businessName: string | null;
+  phone: string;
+  email: string | null;
+  /** AAAA-MM-JJ */
+  birthDate: string | null;
+  address: string | null;
+  commune: string | null;
+  city: string | null;
+  status: AccountStatus;
+  blockReason: string | null;
+  blockedAt: string | null;
+  kycLevel: KycLevel;
+  kycPending: boolean;
+  /** Le titulaire doit choisir un nouveau code PIN à sa prochaine connexion. */
+  pinResetRequired: boolean;
+  createdAt: string;
+  /** null = compte créé depuis l'application mobile. */
+  createdBy: string | null;
+  /**
+   * Photo (lien signé de 5 min) : téléversée par l'équipe, sinon selfie du dernier dossier KYC validé
+   * (visible avec « Validation KYC : voir ») ; null = initiales (D33).
+   */
+  photo: { url: string; source: 'UPLOAD' | 'KYC' } | null;
+  lastLoginAt: string | null;
+  kyc: AccountKycDto | null;
+  limits: AccountLimitDto[];
+  history: AccountHistoryEntryDto[];
+  notes: InternalNoteDto[];
+}
+
+// ── Puces NFC (D34) ──
+
+/** Client titulaire d'une puce, tel qu'affiché dans les listes. */
+export interface NfcChipOwnerDto {
+  id: string;
+  displayName: string;
+  phone: string;
+  status: AccountStatus;
+}
+
+export interface NfcChipDto {
+  id: string;
+  /** Hexadécimal majuscule sans séparateur (« 04A23B1C5D6E80 »). */
+  uid: string;
+  label: string | null;
+  status: NfcChipStatus;
+  /** Motif du dernier changement de statut. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  createdAt: string;
+  /** « M. Lukusa » ; null si inconnu. */
+  createdBy: string | null;
+  account: NfcChipOwnerDto;
+  /** Nouvelle puce, si celle-ci a été remplacée. */
+  replacedBy: { id: string; uid: string } | null;
+}
+
+export interface NfcChipListResponse extends Paginated<NfcChipDto> {
+  /** Nombre de puces par statut, avec les mêmes filtres (hors statut). */
+  counts: Record<NfcChipStatus, number>;
+}
+
+/** GET /admin/nfc/chips/:id — la puce et son historique (journal d'audit). */
+export interface NfcChipDetailDto extends NfcChipDto {
+  history: AccountHistoryEntryDto[];
+}
+
+export interface NfcTransactionDto {
+  id: string;
+  createdAt: string;
+  chip: { id: string; uid: string; label: string | null };
+  account: { id: string; displayName: string };
+  merchant: { id: string; displayName: string } | null;
+  amount: string;
+  currency: CurrencyCode;
+  fee: string;
+  feePayer: FeePayer;
+  status: NfcTransactionStatus;
+  failureReason: string | null;
+}
+
+export interface NfcTransactionListResponse extends Paginated<NfcTransactionDto> {
+  /** Frais prélevés (paiements réussis) par devise, avec les mêmes filtres. */
+  feeTotals: { currency: CurrencyCode; total: string }[];
 }

@@ -1,12 +1,13 @@
 /**
  * npm run seed:demo — données FICTIVES pour les démonstrations. Ne jamais lancer en production.
  * Sprint 1 : un administrateur par rôle, pour tester le masquage des écrans.
- * (Les comptes et dossiers KYC fictifs sont ajoutés au sprint 2.)
+ * Sprint 2 : clients, agents et marchands fictifs, avec dossiers KYC, blocages et notes.
  */
 import { passwordSchema } from '../src/domain';
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from '../src/lib/crypto';
 import { seedBase } from './seed-base';
+import { seedDemoAccounts } from './seed-demo-accounts';
 
 const DEMO_ADMINS = [
   {
@@ -54,6 +55,8 @@ async function main(): Promise<void> {
     process.stdout.write(
       'Administrateurs de démonstration en place (mot de passe : SEED_DEMO_PASSWORD).\n',
     );
+    const accounts = await seedDemoAccounts(db);
+    process.stdout.write(`Comptes de démonstration ajoutés : ${accounts}.\n`);
   } finally {
     await db.$disconnect();
   }
