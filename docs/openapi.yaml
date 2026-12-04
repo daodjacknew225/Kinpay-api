@@ -3227,6 +3227,20 @@ components:
             phone:
               type: string
               example: '+243812345678'
+    DashboardSignupDay:
+      type: object
+      required: [date, clients, agents, merchants]
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-04'
+        clients:
+          type: integer
+        agents:
+          type: integer
+        merchants:
+          type: integer
     Dashboard:
       type: object
       required: [generatedAt, accounts, kyc, recentActivity]
@@ -3238,7 +3252,7 @@ components:
           description: 'null sans « Comptes : voir »'
           type: object
           nullable: true
-          required: [clients, agents, merchants, clientsByStatus]
+          required: [clients, agents, merchants, clientsByStatus, signups]
           properties:
             clients:
               type: object
@@ -3248,7 +3262,7 @@ components:
                   type: integer
                 newThisWeek:
                   type: integer
-                  description: Inscrits ces 7 derniers jours
+                  description: Inscrits ces 7 derniers jours, aujourd'hui compris (heure de Kinshasa)
             agents:
               type: object
               required: [total, active]
@@ -3279,22 +3293,32 @@ components:
                   type: integer
                 blocked:
                   type: integer
+            signups:
+              type: array
+              description: Inscriptions des 30 derniers jours (heure de Kinshasa), du plus ancien à aujourd'hui
+              minItems: 30
+              maxItems: 30
+              items:
+                $ref: '#/components/schemas/DashboardSignupDay'
         kyc:
           description: 'null sans « Validation KYC : voir »'
           type: object
           nullable: true
-          required: [pending, oldest]
+          required: [pending, late, oldest]
           properties:
             pending:
               type: integer
               description: Dossiers en attente (même nombre que la pastille du menu)
+            late:
+              type: integer
+              description: Dont en attente depuis plus de 48 h
             oldest:
               type: array
               maxItems: 5
               items:
                 $ref: '#/components/schemas/DashboardKycItem'
         recentActivity:
-          description: "3 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir »"
+          description: "5 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir »"
           type: array
           nullable: true
           items:

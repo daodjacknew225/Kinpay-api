@@ -486,18 +486,32 @@ export interface DashboardClientsByStatusDto {
   blocked: number;
 }
 
+/** Inscriptions d'un jour (heure de Kinshasa), par type de compte. */
+export interface DashboardSignupDayDto {
+  /** « AAAA-MM-JJ ». */
+  date: string;
+  clients: number;
+  agents: number;
+  merchants: number;
+}
+
 export interface DashboardAccountsDto {
+  /** newThisWeek : inscrits ces 7 derniers jours, aujourd'hui compris (heure de Kinshasa). */
   clients: { total: number; newThisWeek: number };
   /** Actifs = statut ACTIVE (D8). */
   agents: { total: number; active: number };
   /** En cours d'activation = dossier KYC en attente ou en attente de complément (D8). */
   merchants: { total: number; activating: number };
   clientsByStatus: DashboardClientsByStatusDto;
+  /** Inscriptions des 30 derniers jours, du plus ancien à aujourd'hui. */
+  signups: DashboardSignupDayDto[];
 }
 
 export interface DashboardKycDto {
   /** Dossiers en attente : même nombre que la pastille du menu. */
   pending: number;
+  /** Dont en attente depuis plus de 48 h. */
+  late: number;
   /** Les 5 plus anciens de la file. */
   oldest: DashboardKycItemDto[];
 }
@@ -509,6 +523,6 @@ export interface DashboardDto {
   accounts: DashboardAccountsDto | null;
   /** null sans « Validation KYC : voir ». */
   kyc: DashboardKycDto | null;
-  /** 3 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir ». */
+  /** 5 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir ». */
   recentActivity: AuditLogDto[] | null;
 }

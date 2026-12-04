@@ -73,7 +73,7 @@ describe('Tableau de bord (D38)', () => {
     const res = await dashboard(auth);
     expect(res.status).toBe(200);
     const body = res.body as DashboardDto;
-    expect(body.accounts).toEqual({
+    expect(body.accounts).toMatchObject({
       clients: { total: 6, newThisWeek: 5 },
       agents: { total: 2, active: 1 },
       merchants: { total: 2, activating: 1 },
@@ -81,6 +81,25 @@ describe('Tableau de bord (D38)', () => {
     });
     const s = body.accounts!.clientsByStatus;
     expect(s.verified + s.pending + s.none + s.blocked).toBe(body.accounts!.clients.total);
+
+    // Courbe des inscriptions : 30 jours (heure de Kinshasa), du plus ancien à aujourd'hui
+    const signups = body.accounts!.signups;
+    const day = (offset: number) =>
+      new Date(now + 3_600_000 - offset * DAY).toISOString().slice(0, 10);
+    expect(signups).toHaveLength(30);
+    expect(signups[0]!.date).toBe(day(29));
+    expect(signups[29]).toEqual({ date: day(0), clients: 5, agents: 2, merchants: 2 });
+    expect(signups[19]).toEqual({ date: day(10), clients: 1, agents: 0, merchants: 0 });
+    const total = signups.reduce((n, d) => n + d.clients + d.agents + d.merchants, 0);
+    expect(total).toBe(10);
+  });
+
+  it('un compte inscrit il y a plus de 30 jours sort de la courbe', async () => {
+    await account('AGENT', { createdAt: new Date(Date.now() - 31 * DAY) });
+    const { auth } = await loginAs('Super Admin');
+    const body = (await dashboard(auth)).body as DashboardDto;
+    expect(body.accounts!.agents.total).toBe(1);
+    expect(body.accounts!.signups.every((d) => d.agents === 0)).toBe(true);
   });
 
   it('file KYC : nombre en attente (comme la pastille du menu) et les 5 plus anciens', async () => {
@@ -88,7 +107,8 @@ describe('Tableau de bord (D38)', () => {
     const names = ['Six', 'Cinq', 'Quatre', 'Trois', 'Deux', 'Un'];
     for (const [i, name] of names.entries()) {
       const a = await account('CLIENT', { name });
-      await file(a.id, 'PENDING', new Date(now - (i + 1) * DAY));
+      // 0,5 j, 1,5 j, 2,5 j… : quatre dossiers au-delà de 48 h
+      await file(a.id, 'PENDING', new Date(now - i * DAY - DAY / 2));
     }
     const other = await account('CLIENT');
     await file(other.id, 'INFO_REQUESTED', new Date(now - 30 * DAY)); // pas dans la file « en attente »
@@ -96,6 +116,7 @@ describe('Tableau de bord (D38)', () => {
     const { auth } = await loginAs('Conformité');
     const body = (await dashboard(auth)).body as DashboardDto;
     expect(body.kyc!.pending).toBe(6);
+    expect(body.kyc!.late).toBe(4);
     expect(body.kyc!.oldest.map((k) => k.account.displayName)).toEqual([
       'Un Mbuyi',
       'Deux Mbuyi',
@@ -113,7 +134,7 @@ describe('Tableau de bord (D38)', () => {
     expect(me.body.counters.kycPending).toBe(body.kyc!.pending);
   });
 
-  it('3 dernières actions des administrateurs, sans les connexions', async () => {
+  it('5 dernières actions des administrateurs, sans les connexions', async () => {
     const { auth, admin } = await loginAs('Super Admin'); // écrit « Connexion réussie »
     const base = Date.now() - 60_000;
     const actions: AuditAction[] = [
@@ -121,6 +142,8 @@ describe('Tableau de bord (D38)', () => {
       'KYC_APPROVED',
       'FEES_UPDATED',
       'ROLE_CREATED',
+      'ACCOUNT_UNBLOCKED',
+      'KYC_REJECTED',
     ];
     for (const [i, action] of actions.entries()) {
       await db.auditLog.create({
@@ -135,6 +158,8 @@ describe('Tableau de bord (D38)', () => {
     }
     const body = (await dashboard(auth)).body as DashboardDto;
     expect(body.recentActivity!.map((a) => a.action)).toEqual([
+      'KYC_REJECTED',
+      'ACCOUNT_UNBLOCKED',
       'ROLE_CREATED',
       'FEES_UPDATED',
       'KYC_APPROVED',
@@ -142,7 +167,7 @@ describe('Tableau de bord (D38)', () => {
     expect(body.recentActivity![0]).toMatchObject({
       adminName: expect.any(String),
       actionLabel: expect.any(String),
-      targetLabel: 'Cible 3',
+      targetLabel: 'Cible 5',
     });
   });
 
