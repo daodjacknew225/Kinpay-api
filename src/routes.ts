@@ -13,6 +13,7 @@ import * as audit from './modules/audit/audit.controller';
 import * as authController from './modules/auth/auth.controller';
 import { authRoutes } from './modules/auth/auth.routes';
 import * as files from './modules/files/files.controller';
+import * as kyc from './modules/kyc/kyc.controller';
 import * as nfc from './modules/nfc/nfc.controller';
 import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
@@ -130,6 +131,16 @@ export function apiRoutes(): Router {
   admin.delete('/accounts/:id/photo', requirePermission('ACCOUNTS', 'EDIT'), accounts.removePhoto);
   admin.get('/accounts/:id/notes', requirePermission('ACCOUNTS', 'VIEW'), accounts.notes);
   admin.post('/accounts/:id/notes', requirePermission('ACCOUNTS', 'EDIT'), accounts.addNote);
+
+  // Validation KYC (SPECS écran 5, D36) : examen « voir », décision « valider »,
+  // demande de complément et dépôt d'un dossier « modifier »
+  admin.get('/kyc', requirePermission('KYC', 'VIEW'), kyc.list);
+  admin.get('/kyc/:id', requirePermission('KYC', 'VIEW'), kyc.detail);
+  admin.get('/kyc/:id/documents/:docId/url', requirePermission('KYC', 'VIEW'), kyc.documentUrl);
+  admin.post('/kyc/:id/approve', requirePermission('KYC', 'APPROVE'), kyc.approve);
+  admin.post('/kyc/:id/reject', requirePermission('KYC', 'APPROVE'), kyc.reject);
+  admin.post('/kyc/:id/request-info', requirePermission('KYC', 'EDIT'), kyc.requestInfo);
+  admin.post('/accounts/:id/kyc', requirePermission('KYC', 'EDIT'), kyc.submit);
 
   // Puces NFC (D34) : consultation « voir », toute modification « modifier »
   admin.get('/nfc/chips', requirePermission('NFC', 'VIEW'), nfc.listChips);

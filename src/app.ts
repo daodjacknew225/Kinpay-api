@@ -9,6 +9,9 @@ import { prisma } from './lib/prisma';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { apiRoutes } from './routes';
 
+/** Dépôt d'un dossier KYC : POST /api/admin/accounts/:id/kyc. */
+const KYC_UPLOAD_PATH = /^\/api\/admin\/accounts\/[^/]+\/kyc$/;
+
 export function createApp(): express.Express {
   const e = env();
   const app = express();
@@ -39,7 +42,12 @@ export function createApp(): express.Express {
       autoLogging: { ignore: (req) => req.url === '/api/health' },
     }),
   );
-  app.use(express.json({ limit: '100kb' }));
+  // JSON limité à 100 Ko, sauf le dépôt d'un dossier KYC (photos en base64, D36) : 16 Mo
+  const smallJson = express.json({ limit: '100kb' });
+  const kycJson = express.json({ limit: '16mb' });
+  app.use((req, res, next) =>
+    KYC_UPLOAD_PATH.test(req.path) ? kycJson(req, res, next) : smallJson(req, res, next),
+  );
   app.use(cookieParser());
 
   app.get('/api/health', async (_req, res) => {

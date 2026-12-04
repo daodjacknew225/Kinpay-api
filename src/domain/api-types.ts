@@ -11,8 +11,13 @@ import type {
   FeeOperation,
   FeePayer,
   FeeTierType,
+  IdType,
+  KycChecklistItem,
   KycDocumentKind,
   KycLevel,
+  KycProfile,
+  KycReason,
+  KycStatus,
   NfcChipStatus,
   NfcTransactionStatus,
   RateSource,
@@ -305,6 +310,8 @@ export interface AccountDetailDto {
   blockedAt: string | null;
   kycLevel: KycLevel;
   kycPending: boolean;
+  /** Dossier KYC qui attend une décision ou un complément (D36), sinon null. */
+  openKyc: { id: string; status: 'PENDING' | 'INFO_REQUESTED' } | null;
   /** Le titulaire doit choisir un nouveau code PIN à sa prochaine connexion. */
   pinResetRequired: boolean;
   createdAt: string;
@@ -376,4 +383,61 @@ export interface NfcTransactionDto {
 export interface NfcTransactionListResponse extends Paginated<NfcTransactionDto> {
   /** Frais prélevés (paiements réussis) par devise, avec les mêmes filtres. */
   feeTotals: { currency: CurrencyCode; total: string }[];
+}
+
+// ── Validation KYC (D36) ──
+
+/** Ligne de la file d'attente. */
+export interface KycQueueItemDto {
+  id: string;
+  status: KycStatus;
+  profile: KycProfile;
+  requestedLevel: KycLevel;
+  /** « niveau 1 demandé », « niveau agent », « RCCM + identité ». */
+  requestLabel: string;
+  /** Dépôt (ou dernier complément) : sert à l'ancienneté. */
+  submittedAt: string;
+  account: { id: string; displayName: string; type: AccountType };
+}
+
+export interface KycQueueResponse extends Paginated<KycQueueItemDto> {
+  /** Dossiers par profil, avec le même statut. */
+  counts: Record<KycProfile, number>;
+}
+
+export interface KycDocumentDto {
+  id: string;
+  kind: KycDocumentKind;
+  label: string;
+  /** Lien signé valable 5 minutes. */
+  url: string;
+}
+
+/** GET /admin/kyc/:id — dossier complet pour l'examen. */
+export interface KycSubmissionDto extends KycQueueItemDto {
+  account: {
+    id: string;
+    displayName: string;
+    type: AccountType;
+    phone: string;
+    kycLevel: KycLevel;
+    createdAt: string;
+    firstName: string | null;
+    lastName: string | null;
+    businessName: string | null;
+    birthDate: string | null;
+    commune: string | null;
+    city: string | null;
+  };
+  idType: IdType;
+  idTypeLabel: string;
+  /** « •••• 4821 » */
+  idNumberMasked: string;
+  checklist: Record<KycChecklistItem, boolean>;
+  reason: KycReason | null;
+  reasonLabel: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  documents: KycDocumentDto[];
+  history: AccountHistoryEntryDto[];
 }

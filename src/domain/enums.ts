@@ -64,6 +64,17 @@ export const KYC_REQUIRED_DOCUMENTS: Record<KycProfile, readonly KycDocumentKind
   MERCHANT: ['ID_FRONT', 'ID_BACK', 'SELFIE', 'RCCM'],
 };
 
+/** Photo d'un document KYC déposée par l'équipe (D36) : JPEG, PNG ou WebP, 3 Mo au plus. */
+export const KYC_DOCUMENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const KYC_DOCUMENT_MAX_BYTES = 3 * 1024 * 1024;
+
+/** Libellé de la demande dans la file d'attente (D7) : « niveau 1 demandé », « niveau agent »… */
+export function kycRequestLabel(profile: KycProfile, level: number): string {
+  if (profile === 'AGENT') return 'niveau agent';
+  if (profile === 'MERCHANT') return 'RCCM + identité';
+  return `niveau ${level} demandé`;
+}
+
 export const ID_TYPES = ['VOTER_CARD', 'PASSPORT', 'DRIVER_LICENSE'] as const;
 export type IdType = (typeof ID_TYPES)[number];
 export const ID_TYPE_LABELS: Record<IdType, string> = {

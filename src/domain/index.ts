@@ -13,3 +13,4 @@ export * from './schemas/audit';
 export * from './schemas/settings';
 export * from './schemas/accounts';
 export * from './schemas/nfc';
+export * from './schemas/kyc';

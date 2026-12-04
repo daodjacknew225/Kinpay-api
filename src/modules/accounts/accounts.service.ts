@@ -175,6 +175,12 @@ export async function getAccount(id: string, actor: AuthenticatedAdmin): Promise
     kycPending: a.kycSubmissions.some((s) =>
       (repo.OPEN_KYC_STATUSES as readonly string[]).includes(s.status),
     ),
+    openKyc: (() => {
+      const open = a.kycSubmissions.find(
+        (s) => s.status === 'PENDING' || s.status === 'INFO_REQUESTED',
+      );
+      return open ? { id: open.id, status: open.status as 'PENDING' | 'INFO_REQUESTED' } : null;
+    })(),
     pinResetRequired: a.pinResetRequired,
     createdAt: a.createdAt.toISOString(),
     createdBy: authorName(creator),

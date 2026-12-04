@@ -24,6 +24,7 @@ tags:
   - name: Rôles
   - name: Administrateurs
   - name: Comptes
+  - name: Validation KYC
   - name: Puces NFC
   - name: Paramètres
   - name: Audit
@@ -977,6 +978,181 @@ paths:
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
+          $ref: '#/components/responses/Error'
+  /admin/kyc:
+    get:
+      tags:
+        - Validation KYC
+      summary: File d'attente des dossiers (par statut, filtre par type ; les plus anciens d'abord quand ils attendent une décision)
+      x-permission: KYC:VIEW
+      parameters:
+        - in: query
+          name: type
+          schema:
+            $ref: '#/components/schemas/KycProfile'
+        - in: query
+          name: status
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/KycStatus'
+            default: PENDING
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de dossiers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycQueue'
+  /admin/kyc/{id}:
+    get:
+      tags:
+        - Validation KYC
+      summary: Dossier complet (documents par lien signé, informations déclarées, points de contrôle, historique)
+      x-permission: KYC:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Dossier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycSubmission'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/kyc/{id}/documents/{docId}/url:
+    get:
+      tags:
+        - Validation KYC
+      summary: Nouveau lien signé (5 min) d'un document du dossier
+      x-permission: KYC:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - in: path
+          name: docId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lien signé
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresIn]
+                properties:
+                  url:
+                    type: string
+                  expiresIn:
+                    type: integer
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/kyc/{id}/approve:
+    post:
+      tags:
+        - Validation KYC
+      summary: Valide le dossier (tous les points de contrôle cochés) ; le compte passe au niveau demandé
+      x-permission: KYC:APPROVE
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveKycInput'
+      responses:
+        '204':
+          description: Dossier validé
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/kyc/{id}/reject:
+    post:
+      tags:
+        - Validation KYC
+      summary: Refuse le dossier (motif obligatoire)
+      x-permission: KYC:APPROVE
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideKycInput'
+      responses:
+        '204':
+          description: Dossier refusé
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/kyc/{id}/request-info:
+    post:
+      tags:
+        - Validation KYC
+      summary: Demande un complément (motif obligatoire)
+      x-permission: KYC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideKycInput'
+      responses:
+        '204':
+          description: Complément demandé
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/kyc:
+    post:
+      tags:
+        - Validation KYC
+      summary: Dépose un dossier pour le compte (ou le complément d'un dossier en attente de complément) — photos en base64, 16 Mo au plus
+      x-permission: KYC:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitKycInput'
+      responses:
+        '201':
+          description: Dossier en attente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycSubmission'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
   /admin/nfc/chips:
     get:
@@ -2505,6 +2681,7 @@ components:
         - blockedAt
         - kycLevel
         - kycPending
+        - openKyc
         - pinResetRequired
         - createdAt
         - createdBy
@@ -2562,6 +2739,18 @@ components:
           $ref: '#/components/schemas/AccountKycLevel'
         kycPending:
           type: boolean
+        openKyc:
+          type: object
+          nullable: true
+          description: Dossier KYC qui attend une décision ou un complément
+          required: [id, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PENDING, INFO_REQUESTED]
         pinResetRequired:
           type: boolean
         createdAt:
@@ -2918,3 +3107,257 @@ components:
           type: string
           minLength: 5
           maxLength: 500
+    KycStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, INFO_REQUESTED]
+    KycProfile:
+      type: string
+      enum: [CLIENT, AGENT, MERCHANT]
+    IdType:
+      type: string
+      enum: [VOTER_CARD, PASSPORT, DRIVER_LICENSE]
+    KycReason:
+      type: string
+      enum: [ILLEGIBLE_PHOTO, EXPIRED_ID, SELFIE_MISMATCH, INCONSISTENT_INFO]
+    KycChecklist:
+      type: object
+      required: [photosReadable, nameMatches, idValid, selfieMatches]
+      properties:
+        photosReadable:
+          type: boolean
+        nameMatches:
+          type: boolean
+        idValid:
+          type: boolean
+        selfieMatches:
+          type: boolean
+    KycQueueItem:
+      type: object
+      required: [id, status, profile, requestedLevel, requestLabel, submittedAt, account]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/KycStatus'
+        profile:
+          $ref: '#/components/schemas/KycProfile'
+        requestedLevel:
+          $ref: '#/components/schemas/AccountKycLevel'
+        requestLabel:
+          type: string
+          example: niveau 1 demandé
+        submittedAt:
+          type: string
+          format: date-time
+          description: Dépôt (ou dernier complément) ; sert à l'ancienneté
+        account:
+          type: object
+          required: [id, displayName, type]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+            type:
+              $ref: '#/components/schemas/AccountType'
+    KycQueue:
+      type: object
+      required: [items, page, pageSize, total, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/KycQueueItem'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        counts:
+          type: object
+          required: [CLIENT, AGENT, MERCHANT]
+          properties:
+            CLIENT:
+              type: integer
+            AGENT:
+              type: integer
+            MERCHANT:
+              type: integer
+    KycDocument:
+      type: object
+      required: [id, kind, label, url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [ID_FRONT, ID_BACK, SELFIE, RCCM]
+        label:
+          type: string
+        url:
+          type: string
+          description: Lien signé valable 5 minutes
+    KycSubmission:
+      type: object
+      required:
+        - id
+        - status
+        - profile
+        - requestedLevel
+        - requestLabel
+        - submittedAt
+        - account
+        - idType
+        - idTypeLabel
+        - idNumberMasked
+        - checklist
+        - reason
+        - reasonLabel
+        - reviewedAt
+        - reviewedBy
+        - documents
+        - history
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/KycStatus'
+        profile:
+          $ref: '#/components/schemas/KycProfile'
+        requestedLevel:
+          $ref: '#/components/schemas/AccountKycLevel'
+        requestLabel:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+        account:
+          type: object
+          required:
+            [
+              id,
+              displayName,
+              type,
+              phone,
+              kycLevel,
+              createdAt,
+              firstName,
+              lastName,
+              businessName,
+              birthDate,
+              commune,
+              city,
+            ]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+            type:
+              $ref: '#/components/schemas/AccountType'
+            phone:
+              type: string
+            kycLevel:
+              $ref: '#/components/schemas/AccountKycLevel'
+            createdAt:
+              type: string
+              format: date-time
+            firstName:
+              type: string
+              nullable: true
+            lastName:
+              type: string
+              nullable: true
+            businessName:
+              type: string
+              nullable: true
+            birthDate:
+              type: string
+              format: date
+              nullable: true
+            commune:
+              type: string
+              nullable: true
+            city:
+              type: string
+              nullable: true
+        idType:
+          $ref: '#/components/schemas/IdType'
+        idTypeLabel:
+          type: string
+        idNumberMasked:
+          type: string
+          example: '•••• 4821'
+        checklist:
+          $ref: '#/components/schemas/KycChecklist'
+        reason:
+          allOf:
+            - $ref: '#/components/schemas/KycReason'
+          nullable: true
+        reasonLabel:
+          type: string
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reviewedBy:
+          type: string
+          nullable: true
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/KycDocument'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountHistoryEntry'
+    ApproveKycInput:
+      type: object
+      required: [checklist]
+      properties:
+        checklist:
+          $ref: '#/components/schemas/KycChecklist'
+    DecideKycInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/KycReason'
+        checklist:
+          $ref: '#/components/schemas/KycChecklist'
+    SubmitKycInput:
+      type: object
+      required: [requestedLevel, idType, idNumber, documents]
+      properties:
+        requestedLevel:
+          type: integer
+          enum: [1, 2]
+        idType:
+          $ref: '#/components/schemas/IdType'
+        idNumber:
+          type: string
+          description: 4 à 30 lettres ou chiffres (espaces et tirets ignorés) ; chiffré en base, seuls les 4 derniers caractères sont affichés
+        documents:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: object
+            required: [kind, mimeType, data]
+            properties:
+              kind:
+                type: string
+                enum: [ID_FRONT, ID_BACK, SELFIE, RCCM]
+              mimeType:
+                type: string
+                enum: [image/jpeg, image/png, image/webp]
+              data:
+                type: string
+                description: Image en base64 (sans préfixe data:), 3 Mo au plus
