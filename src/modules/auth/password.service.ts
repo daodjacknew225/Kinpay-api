@@ -76,7 +76,20 @@ export async function requestPasswordReset(email: string, ctx: RequestContext): 
   });
 
   const url = `${env().WEB_ORIGIN}/admin/reinitialiser?token=${encodeURIComponent(token)}`;
-  await sendMail(passwordResetEmail({ to: admin.email, firstName: admin.firstName, url }));
+  const sent = await sendMail(
+    passwordResetEmail({ to: admin.email, firstName: admin.firstName, url }),
+  );
+  // La réponse reste identique (pas d'indice sur l'existence du compte) ; l'échec va au journal (D37).
+  if (!sent) {
+    await recordAudit(prisma(), ctx, {
+      adminId: null,
+      action: 'EMAIL_NOT_SENT',
+      targetType: 'ADMIN',
+      targetId: admin.id,
+      targetLabel: admin.email,
+      detail: "Mot de passe oublié : l'e-mail n'a pas pu partir",
+    });
+  }
 }
 
 export async function resetPassword(

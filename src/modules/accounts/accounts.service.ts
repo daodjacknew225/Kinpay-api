@@ -6,6 +6,8 @@ import {
   ACCOUNT_TYPE_LABELS,
   ID_TYPE_LABELS,
   KYC_DOCUMENT_KIND_LABELS,
+  KYC_REASON_LABELS,
+  kycRequestLabel,
   accountDisplayName,
   auditActionLabel,
   formatDate,
@@ -202,6 +204,16 @@ export async function getAccount(id: string, actor: AuthenticatedAdmin): Promise
             : null,
         }
       : null,
+    kycSubmissions: a.kycSubmissions.map((s) => ({
+      id: s.id,
+      status: s.status,
+      requestedLevel: s.requestedLevel,
+      requestLabel: kycRequestLabel(s.profile, s.requestedLevel),
+      submittedAt: s.createdAt.toISOString(),
+      reviewedAt: s.reviewedAt?.toISOString() ?? null,
+      reviewedBy: authorName(s.reviewedBy),
+      reasonLabel: s.reason ? KYC_REASON_LABELS[s.reason] : null,
+    })),
     limits: currencies.map((c) => {
       const l = c.limits[0];
       return {

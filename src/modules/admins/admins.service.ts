@@ -6,7 +6,12 @@ import {
   fullName,
   shortName,
 } from '../../domain';
-import type { AdminDto, InviteAdminInput, UpdateAdminInput } from '../../domain';
+import type {
+  AdminDto,
+  AdminMailResultDto,
+  InviteAdminInput,
+  UpdateAdminInput,
+} from '../../domain';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/app-error';
 import { generateTemporaryPassword, hashPassword } from '../../lib/crypto';
@@ -87,7 +92,7 @@ function sendInvitation(
   admin: AdminWithRole,
   temporaryPassword: string,
   actor: AuthenticatedAdmin,
-): Promise<void> {
+): Promise<boolean> {
   return sendMail(
     invitationEmail({
       to: admin.email,
@@ -98,6 +103,28 @@ function sendInvitation(
       temporaryPassword,
     }),
   );
+}
+
+/**
+ * E-mail qui n'a pas pu partir (D37) : inscrit au journal (hors transaction, l'action est déjà
+ * enregistrée) pour que l'équipe le voie, et signalé à la console par emailSent = false.
+ */
+async function withMailResult(
+  admin: AdminWithRole,
+  sent: boolean,
+  what: string,
+  ctx: RequestContext,
+): Promise<AdminMailResultDto> {
+  if (!sent) {
+    await recordAudit(prisma(), ctx, {
+      action: 'EMAIL_NOT_SENT',
+      targetType: 'ADMIN',
+      targetId: admin.id,
+      targetLabel: label(admin),
+      detail: `${what} : l'e-mail n'a pas pu partir (à renvoyer)`,
+    });
+  }
+  return { ...toDto(admin), emailSent: sent };
 }
 
 export async function listAdmins(filter: AdminFilter): Promise<AdminDto[]> {
@@ -113,7 +140,7 @@ export async function inviteAdmin(
   input: InviteAdminInput,
   actor: AuthenticatedAdmin,
   ctx: RequestContext,
-): Promise<AdminDto> {
+): Promise<AdminMailResultDto> {
   const { admin, temporaryPassword } = await prisma().$transaction(async (tx) => {
     const role = await tx.role.findUnique({ where: { id: input.roleId } });
     if (!role)
@@ -154,8 +181,8 @@ export async function inviteAdmin(
     return { admin: await findOrFail(tx, saved.id), temporaryPassword };
   });
 
-  await sendInvitation(admin, temporaryPassword, actor);
-  return toDto(admin);
+  const sent = await sendInvitation(admin, temporaryPassword, actor);
+  return withMailResult(admin, sent, 'Invitation', ctx);
 }
 
 /**
@@ -288,7 +315,7 @@ export async function resendInvite(
   id: string,
   actor: AuthenticatedAdmin,
   ctx: RequestContext,
-): Promise<AdminDto> {
+): Promise<AdminMailResultDto> {
   const { admin, temporaryPassword } = await prisma().$transaction(async (tx) => {
     const target = await findOrFail(tx, id);
     assertCanManage(target, actor);
@@ -306,8 +333,8 @@ export async function resendInvite(
     return { admin: await findOrFail(tx, id), temporaryPassword };
   });
 
-  await sendInvitation(admin, temporaryPassword, actor);
-  return toDto(admin);
+  const sent = await sendInvitation(admin, temporaryPassword, actor);
+  return withMailResult(admin, sent, 'Invitation renvoyée', ctx);
 }
 
 /**
@@ -370,7 +397,7 @@ export async function sendPasswordReset(
   id: string,
   actor: AuthenticatedAdmin,
   ctx: RequestContext,
-): Promise<AdminDto> {
+): Promise<AdminMailResultDto> {
   const { admin, token } = await prisma().$transaction(async (tx) => {
     const target = await findOrFail(tx, id);
     if (target.id === actor.id) throw AppError.forbidden('SELF_PASSWORD_RESET');
@@ -392,7 +419,7 @@ export async function sendPasswordReset(
     return { admin: target, token: t };
   });
 
-  await sendMail(
+  const sent = await sendMail(
     passwordResetEmail({
       to: admin.email,
       firstName: admin.firstName,
@@ -400,7 +427,7 @@ export async function sendPasswordReset(
       requestedBy: fullName(actor.firstName, actor.lastName),
     }),
   );
-  return toDto(admin);
+  return withMailResult(admin, sent, 'Lien de réinitialisation', ctx);
 }
 
 // ── Photo de profil (D35) ─────────────────────────────────────

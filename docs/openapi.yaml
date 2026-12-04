@@ -316,11 +316,11 @@ paths:
               $ref: '#/components/schemas/InviteAdminInput'
       responses:
         '201':
-          description: Invitation envoyée
+          description: 'Invitation envoyée (emailSent = false : action enregistrée mais e-mail non parti, à renvoyer)'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Admin'
+                $ref: '#/components/schemas/AdminMailResult'
         '409':
           $ref: '#/components/responses/Error'
   /admin/admins/{id}:
@@ -378,11 +378,11 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Invitation renvoyée
+          description: 'Invitation renvoyée (emailSent = false : action enregistrée mais e-mail non parti, à renvoyer)'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Admin'
+                $ref: '#/components/schemas/AdminMailResult'
         '403':
           $ref: '#/components/responses/Error'
         '409':
@@ -467,11 +467,11 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Lien envoyé
+          description: 'Lien envoyé (emailSent = false : action enregistrée mais e-mail non parti, à renvoyer)'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Admin'
+                $ref: '#/components/schemas/AdminMailResult'
         '403':
           $ref: '#/components/responses/Error'
         '409':
@@ -2637,6 +2637,45 @@ components:
         url:
           type: string
           description: Lien signé valable 5 minutes
+    AdminMailResult:
+      description: Administrateur, et résultat de l'envoi de l'e-mail (D37)
+      allOf:
+        - $ref: '#/components/schemas/Admin'
+        - type: object
+          required: [emailSent]
+          properties:
+            emailSent:
+              type: boolean
+              description: false si l'e-mail n'a pas pu partir (inscrit au journal, EMAIL_NOT_SENT)
+    AccountKycSubmission:
+      type: object
+      description: Un dossier KYC dans la fiche d'un compte (D37)
+      required:
+        [id, status, requestedLevel, requestLabel, submittedAt, reviewedAt, reviewedBy, reasonLabel]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/KycStatus'
+        requestedLevel:
+          type: integer
+        requestLabel:
+          type: string
+          description: « niveau 1 demandé », « niveau agent », « RCCM + identité »
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reviewedBy:
+          type: string
+          nullable: true
+        reasonLabel:
+          type: string
+          nullable: true
     AccountKyc:
       type: object
       required: [level, idTypeLabel, idNumberMasked, approvedAt, approvedBy, documents]
@@ -2688,6 +2727,7 @@ components:
         - photo
         - lastLoginAt
         - kyc
+        - kycSubmissions
         - limits
         - history
         - notes
@@ -2779,6 +2819,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/AccountKyc'
           nullable: true
+        kycSubmissions:
+          type: array
+          description: Tous les dossiers KYC du compte, du plus récent au plus ancien
+          items:
+            $ref: '#/components/schemas/AccountKycSubmission'
         limits:
           type: array
           items:

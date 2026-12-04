@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { testOutbox } from '../src/lib/mailer';
+import { testMailControl, testOutbox } from '../src/lib/mailer';
 import { disconnectPrisma } from '../src/lib/prisma';
 import {
   PASSWORD,
@@ -406,5 +406,72 @@ describe('Photo des administrateurs (D35)', () => {
       .set('Content-Type', 'image/png')
       .send(PNG);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('E-mail qui ne part pas (D37)', () => {
+  afterEach(() => {
+    testMailControl.fail = false;
+  });
+
+  it('invitation, renvoi et lien : l’action est gardée, emailSent = false et le journal le note', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const ok = await request(app)
+      .post('/api/admin/admins/invite')
+      .set(auth)
+      .send({
+        firstName: 'Awa',
+        lastName: 'Kanku',
+        email: 'awa@test.kinpay.cd',
+        roleId: (await db.role.findUniqueOrThrow({ where: { name: 'Support' } })).id,
+      });
+    expect(ok.status).toBe(201);
+    expect(ok.body.emailSent).toBe(true);
+
+    testMailControl.fail = true;
+    const role = await db.role.findUniqueOrThrow({ where: { name: 'Support' } });
+    const res = await request(app).post('/api/admin/admins/invite').set(auth).send({
+      firstName: 'Nadine',
+      lastName: 'Mbala',
+      email: 'nadine@test.kinpay.cd',
+      roleId: role.id,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'INVITED', emailSent: false });
+    expect(await db.admin.count({ where: { email: 'nadine@test.kinpay.cd' } })).toBe(1);
+
+    const resend = await request(app)
+      .post(`/api/admin/admins/${res.body.id}/resend-invite`)
+      .set(auth);
+    expect(resend.status).toBe(200);
+    expect(resend.body.emailSent).toBe(false);
+
+    const target = await createAdmin('Support');
+    const reset = await request(app)
+      .post(`/api/admin/admins/${target.id}/send-password-reset`)
+      .set(auth);
+    expect(reset.status).toBe(200);
+    expect(reset.body.emailSent).toBe(false);
+
+    const failures = await db.auditLog.findMany({
+      where: { action: 'EMAIL_NOT_SENT' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(failures.map((f) => f.detail)).toEqual([
+      "Invitation : l'e-mail n'a pas pu partir (à renvoyer)",
+      "Invitation renvoyée : l'e-mail n'a pas pu partir (à renvoyer)",
+      "Lien de réinitialisation : l'e-mail n'a pas pu partir (à renvoyer)",
+    ]);
+    expect(failures.every((f) => f.type === 'AUTH' && f.targetType === 'ADMIN')).toBe(true);
+  });
+
+  it('mot de passe oublié : même réponse, mais l’échec va au journal', async () => {
+    const target = await createAdmin('Support');
+    testMailControl.fail = true;
+    const res = await request(app)
+      .post('/api/admin/auth/forgot-password')
+      .send({ email: target.email });
+    expect(res.status).toBe(202);
+    expect(await auditCount({ action: 'EMAIL_NOT_SENT' })).toBe(1);
   });
 });

@@ -30,15 +30,41 @@ function transport(): Transporter {
   return transporter;
 }
 
-export async function sendMail(message: MailMessage): Promise<void> {
-  if (env().NODE_ENV === 'test') testOutbox.push(message);
-  try {
-    await transport().sendMail({ from: env().SMTP_FROM, ...message });
-  } catch (err) {
-    // L'échec d'envoi ne doit pas annuler l'action (déjà enregistrée) ; il est journalisé sans l'adresse.
-    logger.error(
-      { err: (err as Error).message, subject: message.subject },
-      "Échec d'envoi d'e-mail",
-    );
+/** Tests uniquement : simule un serveur d'envoi injoignable. */
+export const testMailControl = { fail: false };
+
+/** Erreurs réseau passagères (ex. résolution DNS ratée) : un second essai suffit souvent. */
+const TRANSIENT = /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EDNS|ESOCKET|ECONNECTION/;
+const RETRY_DELAY_MS = 2_000;
+
+function isTransient(err: unknown): boolean {
+  const e = err as { code?: string; message?: string };
+  return TRANSIENT.test(`${e.code ?? ''} ${e.message ?? ''}`);
+}
+
+/**
+ * Envoie un e-mail ; renvoie false s'il n'a pas pu partir (D37), après un second essai en cas
+ * d'erreur réseau passagère. L'échec n'annule jamais l'action déjà enregistrée : il est journalisé
+ * (sans l'adresse) et signalé à l'appelant, qui prévient l'administrateur.
+ */
+export async function sendMail(message: MailMessage): Promise<boolean> {
+  const testing = env().NODE_ENV === 'test';
+  for (let attempt = 1; ; attempt++) {
+    try {
+      if (testing && testMailControl.fail) throw new Error('Envoi simulé en échec');
+      if (testing) testOutbox.push(message);
+      await transport().sendMail({ from: env().SMTP_FROM, ...message });
+      return true;
+    } catch (err) {
+      if (attempt === 1 && !testing && isTransient(err)) {
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      logger.error(
+        { err: (err as Error).message, subject: message.subject, attempts: attempt },
+        "Échec d'envoi d'e-mail",
+      );
+      return false;
+    }
   }
 }

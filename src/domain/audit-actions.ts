@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = {
   ADMIN_UNLOCKED: { type: 'ROLES', label: 'Administrateur débloqué' },
   ADMIN_PASSWORD_RESET_SENT: { type: 'ROLES', label: 'Lien de réinitialisation envoyé' },
   ADMIN_PHOTO_UPDATED: { type: 'ROLES', label: "Photo d'un administrateur modifiée" },
+  /** Invitation ou lien de mot de passe : l'e-mail n'a pas pu partir (D37). */
+  EMAIL_NOT_SENT: { type: 'AUTH', label: 'E-mail non envoyé' },
 
   // Comptes (sprint 2)
   ACCOUNT_CREATED: { type: 'ACCOUNT', label: 'Compte créé' },

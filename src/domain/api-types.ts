@@ -89,6 +89,11 @@ export interface AdminDto {
   photoUrl: string | null;
 }
 
+/** Invitation, renvoi ou lien de mot de passe : l'e-mail est-il parti ? (D37) */
+export interface AdminMailResultDto extends AdminDto {
+  emailSent: boolean;
+}
+
 export interface AuditLogDto {
   id: string;
   createdAt: string;
@@ -291,6 +296,19 @@ export interface AccountKycDto {
 }
 
 /** GET /admin/accounts/:id */
+/** Un dossier KYC dans la fiche d'un compte (D37) ; le détail s'ouvre dans « Validation KYC ». */
+export interface AccountKycSubmissionDto {
+  id: string;
+  status: KycStatus;
+  requestedLevel: number;
+  /** « niveau 1 demandé », « niveau agent », « RCCM + identité » */
+  requestLabel: string;
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reasonLabel: string | null;
+}
+
 export interface AccountDetailDto {
   id: string;
   type: AccountType;
@@ -324,6 +342,8 @@ export interface AccountDetailDto {
   photo: { url: string; source: 'UPLOAD' | 'KYC' } | null;
   lastLoginAt: string | null;
   kyc: AccountKycDto | null;
+  /** Tous les dossiers KYC du compte, du plus récent au plus ancien (D37). */
+  kycSubmissions: AccountKycSubmissionDto[];
   limits: AccountLimitDto[];
   history: AccountHistoryEntryDto[];
   notes: InternalNoteDto[];

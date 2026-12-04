@@ -311,6 +311,65 @@ describe('fiche d’un compte', () => {
     expect(noKyc.kyc!.documents).toBeNull();
   });
 
+  it('liste tous les dossiers KYC du compte, du plus récent au plus ancien (D37)', async () => {
+    const a = await account({ kycLevel: 1 });
+    const reviewer = await loginAs('Conformité');
+    const base = {
+      accountId: a.id,
+      profile: 'CLIENT' as const,
+      idType: 'VOTER_CARD' as const,
+      idNumberEncrypted: encrypt('123456784821'),
+      idLast4: '4821',
+      checklist: {},
+    };
+    await db.kycSubmission.create({
+      data: {
+        ...base,
+        requestedLevel: 1,
+        status: 'REJECTED',
+        reason: 'ILLEGIBLE_PHOTO',
+        reviewedById: reviewer.admin.id,
+        reviewedAt: new Date('2026-11-20T10:00:00Z'),
+        createdAt: new Date('2026-11-19T10:00:00Z'),
+      },
+    });
+    await db.kycSubmission.create({
+      data: {
+        ...base,
+        requestedLevel: 1,
+        status: 'APPROVED',
+        reviewedById: reviewer.admin.id,
+        reviewedAt: new Date('2026-11-22T10:00:00Z'),
+        createdAt: new Date('2026-11-21T10:00:00Z'),
+      },
+    });
+    const open = await db.kycSubmission.create({
+      data: { ...base, requestedLevel: 2, createdAt: new Date('2026-12-01T10:00:00Z') },
+    });
+
+    const { auth } = await loginAs('Support');
+    const detail = (await request(app).get(`/api/admin/accounts/${a.id}`).set(auth))
+      .body as AccountDetailDto;
+    expect(detail.kycSubmissions.map((s) => [s.status, s.requestedLevel])).toEqual([
+      ['PENDING', 2],
+      ['APPROVED', 1],
+      ['REJECTED', 1],
+    ]);
+    expect(detail.kycSubmissions[0]).toMatchObject({
+      id: open.id,
+      requestLabel: 'niveau 2 demandé',
+      submittedAt: '2026-12-01T10:00:00.000Z',
+      reviewedAt: null,
+      reviewedBy: null,
+      reasonLabel: null,
+    });
+    expect(detail.kycSubmissions[2]).toMatchObject({
+      reasonLabel: 'Photo illisible',
+      reviewedAt: '2026-11-20T10:00:00.000Z',
+    });
+    expect(detail.kycSubmissions[2]!.reviewedBy).toBeTruthy();
+  });
+
   it('404 pour un compte inconnu', async () => {
     const { auth } = await loginAs('Support');
     const res = await request(app)
