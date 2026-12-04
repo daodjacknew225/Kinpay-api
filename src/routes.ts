@@ -12,6 +12,7 @@ import * as admins from './modules/admins/admins.controller';
 import * as audit from './modules/audit/audit.controller';
 import * as authController from './modules/auth/auth.controller';
 import { authRoutes } from './modules/auth/auth.routes';
+import * as dashboard from './modules/dashboard/dashboard.controller';
 import * as files from './modules/files/files.controller';
 import * as kyc from './modules/kyc/kyc.controller';
 import * as nfc from './modules/nfc/nfc.controller';
@@ -41,6 +42,9 @@ export function apiRoutes(): Router {
   // ── Routes protégées ────────────────────────────────────
   const admin = Router();
   admin.use(authenticate());
+
+  // Tableau de bord (SPECS écran 2, D38) : chaque bloc suit en plus la permission de son écran
+  admin.get('/dashboard', requirePermission('DASHBOARD', 'VIEW'), dashboard.get);
 
   // Aussi lisible avec « Administrateurs : voir » : la page Administrateurs filtre et attribue les rôles (D21).
   admin.get('/roles', requireAnyPermission(['ROLES', 'VIEW'], ['ADMINS', 'VIEW']), roles.list);

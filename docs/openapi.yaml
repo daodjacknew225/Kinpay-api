@@ -21,6 +21,7 @@ servers:
     description: API lancée avec npm run dev:api
 tags:
   - name: Authentification
+  - name: Tableau de bord
   - name: Rôles
   - name: Administrateurs
   - name: Comptes
@@ -208,6 +209,26 @@ paths:
       responses:
         '204':
           description: Photo retirée
+  /admin/dashboard:
+    get:
+      tags:
+        - Tableau de bord
+      summary: Indicateurs du tableau de bord (D38)
+      description: >-
+        Permission « Tableau de bord : voir ». Chaque bloc suit en plus la permission de son écran :
+        `accounts` avec « Comptes : voir », `kyc` avec « Validation KYC : voir », `recentActivity`
+        avec « Journal d'audit : voir » ; sans elle, il vaut null.
+      responses:
+        '200':
+          description: Indicateurs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
   /admin/roles:
     get:
       tags:
@@ -3176,6 +3197,108 @@ components:
           type: boolean
         selfieMatches:
           type: boolean
+    DashboardKycItem:
+      type: object
+      required: [id, profile, requestLabel, submittedAt, account]
+      properties:
+        id:
+          type: string
+          format: uuid
+        profile:
+          $ref: '#/components/schemas/KycProfile'
+        requestLabel:
+          type: string
+          example: niveau 1 demandé
+        submittedAt:
+          type: string
+          format: date-time
+          description: Dépôt (ou dernier complément) ; sert à l'ancienneté
+        account:
+          type: object
+          required: [id, displayName, type, phone]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+            type:
+              $ref: '#/components/schemas/AccountType'
+            phone:
+              type: string
+              example: '+243812345678'
+    Dashboard:
+      type: object
+      required: [generatedAt, accounts, kyc, recentActivity]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        accounts:
+          description: 'null sans « Comptes : voir »'
+          type: object
+          nullable: true
+          required: [clients, agents, merchants, clientsByStatus]
+          properties:
+            clients:
+              type: object
+              required: [total, newThisWeek]
+              properties:
+                total:
+                  type: integer
+                newThisWeek:
+                  type: integer
+                  description: Inscrits ces 7 derniers jours
+            agents:
+              type: object
+              required: [total, active]
+              properties:
+                total:
+                  type: integer
+                active:
+                  type: integer
+            merchants:
+              type: object
+              required: [total, activating]
+              properties:
+                total:
+                  type: integer
+                activating:
+                  type: integer
+                  description: Dossier KYC en attente ou en attente de complément (D8)
+            clientsByStatus:
+              type: object
+              description: Chaque client compté une fois ; un client bloqué l'est d'abord
+              required: [verified, pending, none, blocked]
+              properties:
+                verified:
+                  type: integer
+                pending:
+                  type: integer
+                none:
+                  type: integer
+                blocked:
+                  type: integer
+        kyc:
+          description: 'null sans « Validation KYC : voir »'
+          type: object
+          nullable: true
+          required: [pending, oldest]
+          properties:
+            pending:
+              type: integer
+              description: Dossiers en attente (même nombre que la pastille du menu)
+            oldest:
+              type: array
+              maxItems: 5
+              items:
+                $ref: '#/components/schemas/DashboardKycItem'
+        recentActivity:
+          description: "3 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir »"
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/AuditLog'
     KycQueueItem:
       type: object
       required: [id, status, profile, requestedLevel, requestLabel, submittedAt, account]

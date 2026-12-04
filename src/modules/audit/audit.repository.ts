@@ -39,4 +39,14 @@ export function listAuthors(db: PrismaClient) {
   });
 }
 
+/** Dernières actions des administrateurs (tableau de bord, D38) : connexions et mots de passe exclus. */
+export function findRecentActions(db: PrismaClient, take: number) {
+  return db.auditLog.findMany({
+    where: { type: { not: 'AUTH' } },
+    include,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take,
+  });
+}
+
 export type AuditLogWithAdmin = Awaited<ReturnType<typeof findLogs>>[number];

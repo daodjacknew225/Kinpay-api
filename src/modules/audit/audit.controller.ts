@@ -1,39 +1,13 @@
-import {
-  AUDIT_TYPE_LABELS,
-  auditActionLabel,
-  auditQuerySchema,
-  formatDateTime,
-  maskIp,
-  shortName,
-} from '../../domain';
-import type { AuditListResponse, AuditLogDto } from '../../domain';
+import { AUDIT_TYPE_LABELS, auditQuerySchema, formatDateTime, shortName } from '../../domain';
+import type { AuditListResponse } from '../../domain';
 import type { Request, Response } from 'express';
 import { toCsv } from '../../lib/csv';
 import { prisma } from '../../lib/prisma';
-import { signedFileUrl } from '../../lib/storage';
 import { parse } from '../../lib/request';
 import * as repo from './audit.repository';
-import type { AuditLogWithAdmin } from './audit.repository';
+import { toAuditLogDto } from './audit.service';
 
 const EXPORT_MAX_ROWS = 50_000;
-
-function toDto(l: AuditLogWithAdmin): AuditLogDto {
-  return {
-    id: l.id,
-    createdAt: l.createdAt.toISOString(),
-    adminId: l.adminId,
-    adminName: l.admin ? shortName(l.admin.firstName, l.admin.lastName) : null,
-    adminPhotoUrl: l.admin?.photoKey ? signedFileUrl(l.admin.photoKey).url : null,
-    type: l.type,
-    action: l.action,
-    actionLabel: auditActionLabel(l.action),
-    targetType: l.targetType,
-    targetId: l.targetId,
-    targetLabel: l.targetLabel,
-    detail: l.detail,
-    ip: maskIp(l.ip),
-  };
-}
 
 /** GET /api/admin/audit — lecture seule ; aucune route ne modifie ni ne supprime le journal. */
 export async function list(req: Request, res: Response): Promise<void> {
@@ -45,7 +19,7 @@ export async function list(req: Request, res: Response): Promise<void> {
     repo.listAuthors(db),
   ]);
   const body: AuditListResponse = {
-    items: logs.map(toDto),
+    items: logs.map(toAuditLogDto),
     page: q.page,
     pageSize: q.pageSize,
     total,
@@ -69,7 +43,7 @@ export async function exportCsv(req: Request, res: Response): Promise<void> {
       'Adresse IP',
     ],
     logs.map((l) => {
-      const d = toDto(l);
+      const d = toAuditLogDto(l);
       return [
         formatDateTime(l.createdAt),
         d.adminName ?? 'Inconnu',

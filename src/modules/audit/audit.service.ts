@@ -1,8 +1,10 @@
-import { AUDIT_ACTIONS } from '../../domain';
-import type { AuditAction } from '../../domain';
+import { AUDIT_ACTIONS, auditActionLabel, maskIp, shortName } from '../../domain';
+import type { AuditAction, AuditLogDto } from '../../domain';
 import type { Prisma } from '@prisma/client';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
+import { signedFileUrl } from '../../lib/storage';
+import type { AuditLogWithAdmin } from './audit.repository';
 
 export interface AuditEntry {
   action: AuditAction;
@@ -37,4 +39,23 @@ export async function recordAudit(tx: Tx, ctx: RequestContext, entry: AuditEntry
       userAgent: ctx.userAgent,
     },
   });
+}
+
+/** Ligne du journal telle que la console l'affiche (journal d'audit, tableau de bord). */
+export function toAuditLogDto(l: AuditLogWithAdmin): AuditLogDto {
+  return {
+    id: l.id,
+    createdAt: l.createdAt.toISOString(),
+    adminId: l.adminId,
+    adminName: l.admin ? shortName(l.admin.firstName, l.admin.lastName) : null,
+    adminPhotoUrl: l.admin?.photoKey ? signedFileUrl(l.admin.photoKey).url : null,
+    type: l.type,
+    action: l.action,
+    actionLabel: auditActionLabel(l.action),
+    targetType: l.targetType,
+    targetId: l.targetId,
+    targetLabel: l.targetLabel,
+    detail: l.detail,
+    ip: maskIp(l.ip),
+  };
 }

@@ -461,3 +461,54 @@ export interface KycSubmissionDto extends KycQueueItemDto {
   documents: KycDocumentDto[];
   history: AccountHistoryEntryDto[];
 }
+
+// ── Tableau de bord (Sprint 3, D38) ──
+
+/** Dossier de la file KYC tel que le tableau de bord l'affiche (titulaire et téléphone). */
+export interface DashboardKycItemDto {
+  id: string;
+  profile: KycProfile;
+  /** « niveau 1 demandé », « niveau agent », « RCCM + identité ». */
+  requestLabel: string;
+  /** Dépôt (ou dernier complément) : sert à l'ancienneté. */
+  submittedAt: string;
+  account: { id: string; displayName: string; type: AccountType; phone: string };
+}
+
+/** Clients répartis par statut : chaque client compté une fois, un client bloqué l'est d'abord. */
+export interface DashboardClientsByStatusDto {
+  /** Niveau 1 ou 2, sans dossier ouvert. */
+  verified: number;
+  /** Un dossier en attente ou en attente de complément. */
+  pending: number;
+  /** Niveau 0, sans dossier ouvert. */
+  none: number;
+  blocked: number;
+}
+
+export interface DashboardAccountsDto {
+  clients: { total: number; newThisWeek: number };
+  /** Actifs = statut ACTIVE (D8). */
+  agents: { total: number; active: number };
+  /** En cours d'activation = dossier KYC en attente ou en attente de complément (D8). */
+  merchants: { total: number; activating: number };
+  clientsByStatus: DashboardClientsByStatusDto;
+}
+
+export interface DashboardKycDto {
+  /** Dossiers en attente : même nombre que la pastille du menu. */
+  pending: number;
+  /** Les 5 plus anciens de la file. */
+  oldest: DashboardKycItemDto[];
+}
+
+export interface DashboardDto {
+  /** Heure du calcul. */
+  generatedAt: string;
+  /** null sans « Comptes : voir ». */
+  accounts: DashboardAccountsDto | null;
+  /** null sans « Validation KYC : voir ». */
+  kyc: DashboardKycDto | null;
+  /** 3 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir ». */
+  recentActivity: AuditLogDto[] | null;
+}
