@@ -1,6 +1,7 @@
 import { fullName, initials } from '../../domain';
 import type { MeResponse } from '../../domain';
 import { prisma } from '../../lib/prisma';
+import { signedFileUrl } from '../../lib/storage';
 import type { AuthenticatedAdmin } from '../../types/express';
 
 /** Profil de l'administrateur connecté (GET /api/admin/me). */
@@ -20,6 +21,7 @@ export async function buildMe(admin: AuthenticatedAdmin): Promise<MeResponse> {
     role: { id: admin.roleId, name: admin.roleName, key: admin.roleKey },
     permissions: [...admin.permissions].sort(),
     mustChangePassword: admin.mustChangePassword,
+    photoUrl: admin.photoKey ? signedFileUrl(admin.photoKey).url : null,
     counters: { kycPending },
   };
 }

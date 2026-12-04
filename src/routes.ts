@@ -32,6 +32,10 @@ export function apiRoutes(): Router {
   // ── Authentification ────────────────────────────────────
   api.use('/admin/auth', authRoutes());
   api.get('/admin/me', authenticate({ allowPasswordChangeRequired: true }), authController.me);
+  // Sa propre photo de profil (D35) : image envoyée telle quelle, 1 Mo au plus
+  const photoBody = express.raw({ type: [...ACCOUNT_PHOTO_TYPES], limit: ACCOUNT_PHOTO_MAX_BYTES });
+  api.put('/admin/me/photo', authenticate(), photoBody, admins.uploadMyPhoto);
+  api.delete('/admin/me/photo', authenticate(), admins.removeMyPhoto);
 
   // ── Routes protégées ────────────────────────────────────
   const admin = Router();
@@ -48,6 +52,13 @@ export function apiRoutes(): Router {
   admin.delete('/admins/:id', requirePermission('ADMINS', 'DELETE'), admins.cancelInvite);
   admin.post('/admins/:id/resend-invite', requirePermission('ADMINS', 'EDIT'), admins.resendInvite);
   admin.post('/admins/:id/unlock', requirePermission('ADMINS', 'EDIT'), admins.unlock);
+  admin.put(
+    '/admins/:id/photo',
+    requirePermission('ADMINS', 'EDIT'),
+    photoBody,
+    admins.uploadPhoto,
+  );
+  admin.delete('/admins/:id/photo', requirePermission('ADMINS', 'EDIT'), admins.removePhoto);
   admin.post(
     '/admins/:id/send-password-reset',
     requirePermission('ADMINS', 'EDIT'),

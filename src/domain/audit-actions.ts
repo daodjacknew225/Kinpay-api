@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS = {
   ADMIN_INVITE_CANCELLED: { type: 'ROLES', label: 'Invitation annulée' },
   ADMIN_UNLOCKED: { type: 'ROLES', label: 'Administrateur débloqué' },
   ADMIN_PASSWORD_RESET_SENT: { type: 'ROLES', label: 'Lien de réinitialisation envoyé' },
+  ADMIN_PHOTO_UPDATED: { type: 'ROLES', label: "Photo d'un administrateur modifiée" },
 
   // Comptes (sprint 2)
   ACCOUNT_CREATED: { type: 'ACCOUNT', label: 'Compte créé' },

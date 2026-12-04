@@ -169,6 +169,44 @@ paths:
                 $ref: '#/components/schemas/Me'
         '401':
           $ref: '#/components/responses/Error'
+  /admin/me/photo:
+    put:
+      tags:
+        - Authentification
+      summary: Remplace sa propre photo de profil (image envoyée telle quelle, 1 Mo au plus)
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Administrateur avec la nouvelle photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '400':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Authentification
+      summary: Retire sa propre photo de profil
+      responses:
+        '204':
+          description: Photo retirée
   /admin/roles:
     get:
       tags:
@@ -347,6 +385,56 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+  /admin/admins/{id}/photo:
+    put:
+      tags:
+        - Administrateurs
+      summary: Remplace la photo d'un administrateur (un Super Admin n'est modifiable que par un Super Admin)
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Administrateur avec la nouvelle photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Administrateurs
+      summary: Retire la photo d'un administrateur
+      x-permission: ADMINS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Photo retirée
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
   /admin/admins/{id}/unlock:
     post:
@@ -1465,6 +1553,10 @@ components:
             $ref: '#/components/schemas/PermissionKey'
         mustChangePassword:
           type: boolean
+        photoUrl:
+          type: string
+          nullable: true
+          description: Photo de profil (lien signé de 5 min) ; null = initiales
         counters:
           type: object
           properties:
@@ -1474,6 +1566,7 @@ components:
           required:
             - kycPending
       required:
+        - photoUrl
         - id
         - firstName
         - lastName
@@ -1580,6 +1673,10 @@ components:
         canDelete:
           type: boolean
           description: Vrai tant que l'invité ne s'est jamais connecté
+        photoUrl:
+          type: string
+          nullable: true
+          description: Photo de profil (lien signé de 5 min) ; null = initiales
       required:
         - id
         - firstName
@@ -1594,6 +1691,7 @@ components:
         - lockedUntil
         - invitationExpiresAt
         - canDelete
+        - photoUrl
     AuditType:
       type: string
       enum:
@@ -1620,6 +1718,10 @@ components:
           type: string
           nullable: true
           description: null = « Inconnu »
+        adminPhotoUrl:
+          type: string
+          nullable: true
+          description: Photo de l'auteur (lien signé de 5 min) ; null = initiales
         type:
           $ref: '#/components/schemas/AuditType'
         action:
@@ -1644,6 +1746,7 @@ components:
           type: string
           example: 197.157.12.x
       required:
+        - adminPhotoUrl
         - id
         - createdAt
         - adminId

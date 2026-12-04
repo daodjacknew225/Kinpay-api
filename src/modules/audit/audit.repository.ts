@@ -14,7 +14,9 @@ function where(f: Filters): Prisma.AuditLogWhereInput {
   };
 }
 
-const include = { admin: { select: { firstName: true, lastName: true } } } as const;
+const include = {
+  admin: { select: { firstName: true, lastName: true, photoKey: true } },
+} as const;
 
 export function countLogs(db: PrismaClient, f: Filters) {
   return db.auditLog.count({ where: where(f) });

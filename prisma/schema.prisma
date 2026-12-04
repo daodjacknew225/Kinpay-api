@@ -170,6 +170,8 @@ model Admin {
   lockedUntil        DateTime?   @map("bloque_jusqu_au")
   lastLoginAt        DateTime?   @map("derniere_connexion_le")
   lastActiveAt       DateTime?   @map("derniere_activite_le")
+  /// Photo de profil (stockage privé, lien signé de 5 min) ; null = initiales (D35)
+  photoKey           String?     @map("photo_cle") @db.VarChar(255)
   createdAt          DateTime    @default(now()) @map("cree_le")
   updatedAt          DateTime    @updatedAt @map("modifie_le")
 

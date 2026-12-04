@@ -296,3 +296,10 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Frais** : nouvelle opération **« Paiement NFC »** dans « Taux & Frais » de chaque devise (mêmes plages % ou fixe, D29). Son **payeur se choisit : client ou marchand** (marchand par défaut) ; les autres opérations gardent leur payeur fixé (`FEE_PAYER_LOCKED`). Le changement de payeur crée une nouvelle version et s'inscrit au journal.
 - **Transactions et frais prélevés** : conformément aux SPECS (transactions en phase 2), les écrans sont **construits mais vides** ; la table `transactions_nfc` (puce, client, marchand, montant, frais, payeur, résultat réussi / échoué / annulé) est prête pour le moteur de paiement, qui l'alimentera. Aucune donnée fictive.
 - La fiche d'un client affiche ses puces (avec « Associer une puce » et « Gérer ») ; son historique administratif reprend les événements de ses puces. Migration `20261203140000_puces_nfc`.
+
+## D35 — Photo de profil des administrateurs
+
+- À la demande du porteur du projet (04/12/2026), chaque administrateur peut avoir une **photo de profil** : JPEG, PNG ou WebP, 1 Mo au plus (la console la réduit à 512 px avant l'envoi), contenu vérifié. Stockage privé, lien signé de 5 minutes (D17). Sans photo : initiales.
+- **Qui la change** : chacun **sa propre photo**, sans permission particulière (clic sur sa photo en bas du menu, fenêtre « Ma photo ») ; celle d'un collègue avec `Administrateurs : modifier` (fenêtre « Gérer »), un Super Admin n'étant modifiable que par un Super Admin. Ajout, remplacement et retrait journalisés (`ADMIN_PHOTO_UPDATED`).
+- **Où elle s'affiche** : carte de l'utilisateur en bas du menu, liste des administrateurs, en-tête de la fenêtre « Gérer », et à côté du nom de l'auteur dans le journal d'audit.
+- Colonne `administrateurs.photo_cle` (migration `20261204090000_photo_administrateur`). Routes : `PUT|DELETE /admin/me/photo`, `PUT|DELETE /admin/admins/:id/photo`.

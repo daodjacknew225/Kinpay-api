@@ -1,11 +1,21 @@
-import { SUPER_ADMIN_ROLE_KEY, fullName, shortName } from '../../domain';
+import { randomBytes } from 'node:crypto';
+import {
+  ACCOUNT_PHOTO_MAX_BYTES,
+  ACCOUNT_PHOTO_TYPES,
+  SUPER_ADMIN_ROLE_KEY,
+  fullName,
+  shortName,
+} from '../../domain';
 import type { AdminDto, InviteAdminInput, UpdateAdminInput } from '../../domain';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/app-error';
 import { generateTemporaryPassword, hashPassword } from '../../lib/crypto';
+import { IMAGE_EXTENSIONS, acceptedImageType } from '../../lib/images';
+import { logger } from '../../lib/logger';
 import { invitationEmail, passwordResetEmail } from '../../lib/mail-templates';
 import { sendMail } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
+import { deleteFile, saveFile, signedFileUrl } from '../../lib/storage';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
 import type { AuthenticatedAdmin } from '../../types/express';
@@ -30,6 +40,7 @@ function toDto(a: AdminWithRole, now = new Date()): AdminDto {
     lockedUntil: a.lockedUntil && a.lockedUntil > now ? a.lockedUntil.toISOString() : null,
     invitationExpiresAt: invite?.expiresAt.toISOString() ?? null,
     canDelete: invitationPending(a),
+    photoUrl: a.photoKey ? signedFileUrl(a.photoKey).url : null,
   };
 }
 
@@ -390,4 +401,69 @@ export async function sendPasswordReset(
     }),
   );
   return toDto(admin);
+}
+
+// ── Photo de profil (D35) ─────────────────────────────────────
+
+async function removePhotoFile(key: string | null): Promise<void> {
+  if (!key) return;
+  try {
+    await deleteFile(key);
+  } catch (err) {
+    logger.warn({ err, key }, 'Ancienne photo non supprimée');
+  }
+}
+
+/**
+ * Remplace la photo d'un administrateur : la sienne (tout administrateur), ou celle d'un collègue
+ * (« Administrateurs : modifier », vérifié par la route ; un Super Admin n'est modifiable que par
+ * un Super Admin). JPEG, PNG ou WebP, 1 Mo au plus ; l'ancien fichier est supprimé.
+ */
+export async function setAdminPhoto(
+  id: string,
+  contentType: string | undefined,
+  body: unknown,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<AdminDto> {
+  const type = acceptedImageType(contentType, body, ACCOUNT_PHOTO_TYPES, ACCOUNT_PHOTO_MAX_BYTES);
+  if (!type) throw AppError.badRequest('ACCOUNT_PHOTO_INVALID');
+  const target = await findOrFail(prisma(), id);
+  if (id !== actor.id) assertCanManage(target, actor);
+  const key = `administrateurs/photos/${id}-${randomBytes(6).toString('hex')}.${IMAGE_EXTENSIONS[type]}`;
+  await saveFile(key, body as Buffer);
+  const updated = await prisma().$transaction(async (tx) => {
+    await tx.admin.update({ where: { id }, data: { photoKey: key } });
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_PHOTO_UPDATED',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: `${target.photoKey ? 'Photo remplacée' : 'Photo ajoutée'}${id === actor.id ? ' (sa propre photo)' : ''}`,
+    });
+    return findOrFail(tx, id);
+  });
+  await removePhotoFile(target.photoKey);
+  return toDto(updated);
+}
+
+export async function removeAdminPhoto(
+  id: string,
+  actor: AuthenticatedAdmin,
+  ctx: RequestContext,
+): Promise<void> {
+  const target = await findOrFail(prisma(), id);
+  if (id !== actor.id) assertCanManage(target, actor);
+  if (!target.photoKey) return;
+  await prisma().$transaction(async (tx) => {
+    await tx.admin.update({ where: { id }, data: { photoKey: null } });
+    await recordAudit(tx, ctx, {
+      action: 'ADMIN_PHOTO_UPDATED',
+      targetType: 'ADMIN',
+      targetId: id,
+      targetLabel: label(target),
+      detail: `Photo retirée${id === actor.id ? ' (sa propre photo)' : ''}`,
+    });
+  });
+  await removePhotoFile(target.photoKey);
 }

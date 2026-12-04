@@ -330,3 +330,81 @@ describe('Lien de réinitialisation envoyé par un administrateur', () => {
     }
   });
 });
+
+describe('Photo des administrateurs (D35)', () => {
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(64, 3),
+  ]);
+
+  it('chacun change sa propre photo, sans permission particulière ; visible dans /me et le journal', async () => {
+    const { admin, auth } = await loginAs('Support');
+    const up = await request(app)
+      .put('/api/admin/me/photo')
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(up.status).toBe(200);
+    expect(up.body.photoUrl).toMatch(
+      /^\/api\/files\/administrateurs\/photos\/.+\.png\?.*signature=/,
+    );
+
+    const me = await request(app).get('/api/admin/me').set(auth);
+    expect(me.body.photoUrl).toMatch(/administrateurs\/photos/);
+    expect((await request(app).get(me.body.photoUrl)).status).toBe(200);
+
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: 'ADMIN_PHOTO_UPDATED' } });
+    expect(log).toMatchObject({ targetId: admin.id, detail: 'Photo ajoutée (sa propre photo)' });
+
+    // Journal d'audit : la photo de l'auteur accompagne son nom
+    const superAdmin = await loginAs('Super Admin');
+    const audit = await request(app).get('/api/admin/audit').set(superAdmin.auth);
+    const entry = audit.body.items.find((i: { adminId: string }) => i.adminId === admin.id);
+    expect(entry.adminPhotoUrl).toMatch(/administrateurs\/photos/);
+
+    await request(app).delete('/api/admin/me/photo').set(auth).expect(204);
+    expect((await request(app).get('/api/admin/me').set(auth)).body.photoUrl).toBeNull();
+  });
+
+  it('un gestionnaire change la photo d’un collègue ; jamais celle d’un Super Admin s’il ne l’est pas', async () => {
+    const lead = await teamLeadRole(['VIEW', 'EDIT']);
+    const support = await createAdmin('Support');
+    const res = await request(app)
+      .put(`/api/admin/admins/${support.id}/photo`)
+      .set(lead.auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(res.status).toBe(200);
+    const list = await request(app).get('/api/admin/admins').set(lead.auth);
+    expect(list.body.find((a: { id: string }) => a.id === support.id).photoUrl).toMatch(
+      /administrateurs\/photos/,
+    );
+
+    const superAdmin = await createAdmin('Super Admin');
+    const refused = await request(app)
+      .put(`/api/admin/admins/${superAdmin.id}/photo`)
+      .set(lead.auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe('SUPER_ADMIN_PROTECTED');
+  });
+
+  it('refuse un faux fichier, et la photo d’un autre sans « Administrateurs : modifier »', async () => {
+    const { auth } = await loginAs('Support');
+    const fake = await request(app)
+      .put('/api/admin/me/photo')
+      .set(auth)
+      .set('Content-Type', 'image/jpeg')
+      .send(Buffer.from('pas une image'));
+    expect(fake.status).toBe(400);
+    expect(fake.body.error.code).toBe('ACCOUNT_PHOTO_INVALID');
+    const other = await createAdmin('Finance');
+    const res = await request(app)
+      .put(`/api/admin/admins/${other.id}/photo`)
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(res.status).toBe(403);
+  });
+});

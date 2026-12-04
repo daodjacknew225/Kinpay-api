@@ -38,6 +38,8 @@ export interface MeResponse {
   role: { id: string; name: string; key: string | null };
   permissions: PermissionKey[];
   mustChangePassword: boolean;
+  /** Photo de profil (lien signé de 5 min) ; null = initiales (D35). */
+  photoUrl: string | null;
   /** Pastilles du menu latéral ; null si l'administrateur n'a pas la permission de voir l'écran. */
   counters: { kycPending: number | null };
 }
@@ -78,6 +80,8 @@ export interface AdminDto {
   invitationExpiresAt: string | null;
   /** Vrai tant que l'invité ne s'est jamais connecté : l'invitation peut être annulée. */
   canDelete: boolean;
+  /** Photo de profil (lien signé de 5 min) ; null = initiales (D35). */
+  photoUrl: string | null;
 }
 
 export interface AuditLogDto {
@@ -85,6 +89,8 @@ export interface AuditLogDto {
   createdAt: string;
   /** « C. Kalume », ou null si l'action n'a pas d'auteur identifié (« Inconnu »). */
   adminName: string | null;
+  /** Photo de l'auteur (lien signé de 5 min) ; null = initiales. */
+  adminPhotoUrl: string | null;
   adminId: string | null;
   type: AuditType;
   action: string;

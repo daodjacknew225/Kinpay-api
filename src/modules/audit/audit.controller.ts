@@ -10,6 +10,7 @@ import type { AuditListResponse, AuditLogDto } from '../../domain';
 import type { Request, Response } from 'express';
 import { toCsv } from '../../lib/csv';
 import { prisma } from '../../lib/prisma';
+import { signedFileUrl } from '../../lib/storage';
 import { parse } from '../../lib/request';
 import * as repo from './audit.repository';
 import type { AuditLogWithAdmin } from './audit.repository';
@@ -22,6 +23,7 @@ function toDto(l: AuditLogWithAdmin): AuditLogDto {
     createdAt: l.createdAt.toISOString(),
     adminId: l.adminId,
     adminName: l.admin ? shortName(l.admin.firstName, l.admin.lastName) : null,
+    adminPhotoUrl: l.admin?.photoKey ? signedFileUrl(l.admin.photoKey).url : null,
     type: l.type,
     action: l.action,
     actionLabel: auditActionLabel(l.action),

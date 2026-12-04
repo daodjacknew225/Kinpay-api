@@ -49,6 +49,7 @@ export async function loadAuthenticatedAdmin(adminId: string): Promise<Authentic
     permissions,
     mustChangePassword: admin.mustChangePassword,
     isSuperAdmin,
+    photoKey: admin.photoKey,
   };
 }
 

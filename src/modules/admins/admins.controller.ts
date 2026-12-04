@@ -38,3 +38,35 @@ export async function sendPasswordReset(req: Request, res: Response): Promise<vo
     await service.sendPasswordReset(param(req, 'id'), currentAdmin(req), requestContext(req)),
   );
 }
+
+/** PUT /admin/admins/:id/photo — corps brut (image/jpeg, image/png ou image/webp). */
+export async function uploadPhoto(req: Request, res: Response): Promise<void> {
+  res.json(
+    await service.setAdminPhoto(
+      param(req, 'id'),
+      req.get('content-type'),
+      req.body,
+      currentAdmin(req),
+      requestContext(req),
+    ),
+  );
+}
+
+export async function removePhoto(req: Request, res: Response): Promise<void> {
+  await service.removeAdminPhoto(param(req, 'id'), currentAdmin(req), requestContext(req));
+  res.status(204).end();
+}
+
+/** PUT /admin/me/photo — sa propre photo, sans permission particulière. */
+export async function uploadMyPhoto(req: Request, res: Response): Promise<void> {
+  const me = currentAdmin(req);
+  res.json(
+    await service.setAdminPhoto(me.id, req.get('content-type'), req.body, me, requestContext(req)),
+  );
+}
+
+export async function removeMyPhoto(req: Request, res: Response): Promise<void> {
+  const me = currentAdmin(req);
+  await service.removeAdminPhoto(me.id, me, requestContext(req));
+  res.status(204).end();
+}

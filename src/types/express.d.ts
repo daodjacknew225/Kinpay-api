@@ -11,6 +11,8 @@ export interface AuthenticatedAdmin {
   permissions: ReadonlySet<PermissionKey>;
   mustChangePassword: boolean;
   isSuperAdmin: boolean;
+  /** Photo de profil (clé du stockage privé), null = initiales (D35). */
+  photoKey: string | null;
 }
 
 declare global {
