@@ -348,5 +348,5 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Entrées « Bientôt »** : grisées, non cliquables et hors du parcours au clavier, visibles par tous les rôles.
 - **Paramètres** se déplie : Devises et taux, Administrateurs, Rôles et permissions, Journal d'audit. Le sous-menu s'ouvre de lui-même sur l'un de ses écrans. Comme toute entrée, chaque écran n'apparaît qu'avec sa permission « Voir », et Paramètres disparaît s'il est vide.
 - **Encart décoratif** « KinPay Cash — Votre argent vous accompagne partout » en bas, avec une carte illustrée marquée « KinPay » (pas « VISA »). Il est masqué si l'écran fait moins de 720 px de haut.
-- **Profil** : photo, nom et rôle en haut à droite de chaque écran (dans l'en-tête de page). Le menu propose « Modifier ma photo » (D35) et « Se déconnecter ». Sur téléphone, seule la photo est affichée.
+- **Profil** : photo, nom et rôle en haut à droite de chaque écran, dans sa propre colonne de l'en-tête de page, sur la ligne du titre. Le titre et les boutons de la page partagent le reste : un sous-titre long passe à la ligne, et seuls les boutons descendent sous le titre si la place manque. Le menu propose « Modifier ma photo » (D35) et « Se déconnecter ». Sur téléphone, seule la photo est affichée.
 - Aucune migration ; aucun changement d'API.
