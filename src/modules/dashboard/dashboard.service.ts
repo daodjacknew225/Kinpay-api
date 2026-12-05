@@ -4,6 +4,7 @@ import type {
   DashboardDto,
   DashboardKycDto,
   DashboardKycItemDto,
+  DashboardNfcDto,
   DashboardSignupDayDto,
   Screen,
 } from '../../domain';
@@ -12,9 +13,14 @@ import type { AuthenticatedAdmin } from '../../types/express';
 import { OPEN_KYC_STATUSES } from '../accounts/accounts.repository';
 import * as auditRepo from '../audit/audit.repository';
 import { toAuditLogDto } from '../audit/audit.service';
+import * as nfcRepo from '../nfc/nfc.repository';
+import type { TransactionFilter } from '../nfc/nfc.repository';
+import { toTransactionDto } from '../nfc/nfc.service';
 
 const OLDEST_KYC = 5;
 const RECENT_ACTIONS = 5;
+const RECENT_PAYMENTS = 5;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Courbe des inscriptions : 30 jours, aujourd'hui compris. */
 const SIGNUP_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -104,10 +110,14 @@ async function accountCounters(now: Date): Promise<DashboardAccountsDto> {
 async function kycQueue(now: Date): Promise<DashboardKycDto> {
   const db = prisma();
   const where = { status: 'PENDING' } as const;
-  const [pending, late, rows] = await Promise.all([
+  const [pending, late, infoRequested, approvedThisWeek, rows] = await Promise.all([
     db.kycSubmission.count({ where }),
     db.kycSubmission.count({
       where: { ...where, updatedAt: { lt: new Date(now.getTime() - LATE_MS) } },
+    }),
+    db.kycSubmission.count({ where: { status: 'INFO_REQUESTED' } }),
+    db.kycSubmission.count({
+      where: { status: 'APPROVED', reviewedAt: { gte: new Date(now.getTime() - WEEK_MS) } },
     }),
     db.kycSubmission.findMany({
       where,
@@ -139,7 +149,46 @@ async function kycQueue(now: Date): Promise<DashboardKycDto> {
       phone: s.account.phone,
     },
   }));
-  return { pending, late, oldest };
+  return { pending, late, infoRequested, approvedThisWeek, oldest };
+}
+
+/**
+ * Puces et paiements NFC (D34) : puces actives, nouvelles puces et paiements réussis sur 7 jours
+ * (et les 7 jours d'avant, pour l'évolution), volumes par devise, derniers paiements.
+ */
+async function nfcActivity(now: Date): Promise<DashboardNfcDto> {
+  const db = prisma();
+  const weekAgo = new Date(now.getTime() - WEEK_MS);
+  const twoWeeksAgo = new Date(now.getTime() - 2 * WEEK_MS);
+  const succeeded = { status: 'SUCCEEDED' } as const;
+  const [activeChips, newChips, payments, previous, volumes, recent] = await Promise.all([
+    db.nfcChip.count({ where: { status: 'ACTIVE' } }),
+    db.nfcChip.count({ where: { createdAt: { gte: weekAgo } } }),
+    db.nfcTransaction.count({ where: { ...succeeded, createdAt: { gte: weekAgo } } }),
+    db.nfcTransaction.count({
+      where: { ...succeeded, createdAt: { gte: twoWeeksAgo, lt: weekAgo } },
+    }),
+    db.nfcTransaction.groupBy({
+      by: ['currency'],
+      where: { ...succeeded, createdAt: { gte: weekAgo } },
+      _sum: { amount: true },
+      orderBy: { currency: 'asc' },
+    }),
+    nfcRepo.findTransactions(db, { withFees: false } as TransactionFilter, 0, RECENT_PAYMENTS),
+  ]);
+  return {
+    activeChips,
+    newChipsThisWeek: newChips,
+    payments: {
+      count: payments,
+      previousCount: previous,
+      volumes: volumes.map((v) => ({
+        currency: v.currency,
+        total: (v._sum.amount ?? 0).toString(),
+      })),
+    },
+    recentPayments: recent.map(toTransactionDto),
+  };
 }
 
 /**
@@ -151,15 +200,17 @@ export async function buildDashboard(
   now = new Date(),
 ): Promise<DashboardDto> {
   const can = (screen: Screen) => admin.permissions.has(permissionKey(screen, 'VIEW'));
-  const [accounts, kyc, recent] = await Promise.all([
+  const [accounts, kyc, nfc, recent] = await Promise.all([
     can('ACCOUNTS') ? accountCounters(now) : null,
     can('KYC') ? kycQueue(now) : null,
+    can('NFC') ? nfcActivity(now) : null,
     can('AUDIT') ? auditRepo.findRecentActions(prisma(), RECENT_ACTIONS) : null,
   ]);
   return {
     generatedAt: now.toISOString(),
     accounts,
     kyc,
+    nfc,
     recentActivity: recent ? recent.map(toAuditLogDto) : null,
   };
 }

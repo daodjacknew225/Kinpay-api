@@ -512,8 +512,29 @@ export interface DashboardKycDto {
   pending: number;
   /** Dont en attente depuis plus de 48 h. */
   late: number;
+  /** En attente d'un complément du titulaire. */
+  infoRequested: number;
+  /** Validés ces 7 derniers jours. */
+  approvedThisWeek: number;
   /** Les 5 plus anciens de la file. */
   oldest: DashboardKycItemDto[];
+}
+
+/** Puces et paiements NFC (D34). */
+export interface DashboardNfcDto {
+  activeChips: number;
+  /** Puces enregistrées ces 7 derniers jours. */
+  newChipsThisWeek: number;
+  payments: {
+    /** Paiements réussis ces 7 derniers jours. */
+    count: number;
+    /** Paiements réussis les 7 jours d'avant (évolution). */
+    previousCount: number;
+    /** Montants des paiements réussis ces 7 derniers jours, par devise (chaînes décimales). */
+    volumes: { currency: CurrencyCode; total: string }[];
+  };
+  /** 5 derniers paiements, tous statuts. */
+  recentPayments: NfcTransactionDto[];
 }
 
 export interface DashboardDto {
@@ -523,6 +544,8 @@ export interface DashboardDto {
   accounts: DashboardAccountsDto | null;
   /** null sans « Validation KYC : voir ». */
   kyc: DashboardKycDto | null;
+  /** null sans « Puces NFC : voir ». */
+  nfc: DashboardNfcDto | null;
   /** 5 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir ». */
   recentActivity: AuditLogDto[] | null;
 }

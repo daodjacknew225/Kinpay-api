@@ -3241,9 +3241,46 @@ components:
           type: integer
         merchants:
           type: integer
+    DashboardNfc:
+      type: object
+      required: [activeChips, newChipsThisWeek, payments, recentPayments]
+      properties:
+        activeChips:
+          type: integer
+        newChipsThisWeek:
+          type: integer
+          description: Puces enregistrées ces 7 derniers jours
+        payments:
+          type: object
+          required: [count, previousCount, volumes]
+          properties:
+            count:
+              type: integer
+              description: Paiements réussis ces 7 derniers jours
+            previousCount:
+              type: integer
+              description: Paiements réussis les 7 jours d'avant
+            volumes:
+              type: array
+              description: Montants des paiements réussis ces 7 derniers jours, par devise
+              items:
+                type: object
+                required: [currency, total]
+                properties:
+                  currency:
+                    type: string
+                    example: CDF
+                  total:
+                    type: string
+                    example: '40000.5'
+        recentPayments:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/NfcTransaction'
     Dashboard:
       type: object
-      required: [generatedAt, accounts, kyc, recentActivity]
+      required: [generatedAt, accounts, kyc, nfc, recentActivity]
       properties:
         generatedAt:
           type: string
@@ -3304,7 +3341,7 @@ components:
           description: 'null sans « Validation KYC : voir »'
           type: object
           nullable: true
-          required: [pending, late, oldest]
+          required: [pending, late, infoRequested, approvedThisWeek, oldest]
           properties:
             pending:
               type: integer
@@ -3312,11 +3349,22 @@ components:
             late:
               type: integer
               description: Dont en attente depuis plus de 48 h
+            infoRequested:
+              type: integer
+              description: En attente d'un complément du titulaire
+            approvedThisWeek:
+              type: integer
+              description: Validés ces 7 derniers jours
             oldest:
               type: array
               maxItems: 5
               items:
                 $ref: '#/components/schemas/DashboardKycItem'
+        nfc:
+          description: 'null sans « Puces NFC : voir »'
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/DashboardNfc'
         recentActivity:
           description: "5 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir »"
           type: array

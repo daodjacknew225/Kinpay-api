@@ -326,7 +326,7 @@ export async function changeStatus(
 
 // ── Transactions (phase 2 : la table est alimentée par le moteur de paiement) ──
 
-function toTransactionDto(t: TransactionRow): NfcTransactionDto {
+export function toTransactionDto(t: TransactionRow): NfcTransactionDto {
   return {
     id: t.id,
     createdAt: t.createdAt.toISOString(),

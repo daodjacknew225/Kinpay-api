@@ -171,6 +171,80 @@ describe('Tableau de bord (D38)', () => {
     });
   });
 
+  it('KYC : compléments demandés et dossiers validés sur 7 jours', async () => {
+    const now = Date.now();
+    const a = await account('CLIENT');
+    await file(a.id, 'INFO_REQUESTED');
+    const b = await account('CLIENT', { kycLevel: 1 });
+    const recent = await file(b.id, 'APPROVED');
+    await db.kycSubmission.update({ where: { id: recent.id }, data: { reviewedAt: new Date() } });
+    const c = await account('CLIENT', { kycLevel: 1 });
+    const old = await file(c.id, 'APPROVED');
+    await db.kycSubmission.update({
+      where: { id: old.id },
+      data: { reviewedAt: new Date(now - 10 * DAY) },
+    });
+    const { auth } = await loginAs('Conformité');
+    const body = (await dashboard(auth)).body as DashboardDto;
+    expect(body.kyc).toMatchObject({ pending: 0, infoRequested: 1, approvedThisWeek: 1 });
+  });
+
+  it('NFC : puces actives, paiements réussis sur 7 jours (et avant), volumes, derniers paiements', async () => {
+    const now = Date.now();
+    const client = await account('CLIENT', { name: 'Payeur' });
+    const merchant = await account('MERCHANT');
+    const chip = await db.nfcChip.create({ data: { uid: '04A1B2C3', accountId: client.id } });
+    await db.nfcChip.create({
+      data: {
+        uid: '04A1B2C4',
+        accountId: client.id,
+        status: 'BLOCKED',
+        createdAt: new Date(now - 20 * DAY),
+      },
+    });
+    const pay = (amount: string, currency: string, status: 'SUCCEEDED' | 'FAILED', ago: number) =>
+      db.nfcTransaction.create({
+        data: {
+          chipId: chip.id,
+          accountId: client.id,
+          merchantId: merchant.id,
+          amount,
+          currency,
+          feePayer: 'MERCHANT',
+          status,
+          createdAt: new Date(now - ago),
+        },
+      });
+    await pay('25000', 'CDF', 'SUCCEEDED', DAY);
+    await pay('15000.5', 'CDF', 'SUCCEEDED', 2 * DAY);
+    await pay('12', 'USD', 'SUCCEEDED', 3 * DAY);
+    await pay('9', 'USD', 'FAILED', 60_000); // le plus récent, mais pas compté
+    await pay('1000', 'CDF', 'SUCCEEDED', 10 * DAY); // semaine d'avant
+
+    const { auth } = await loginAs('Super Admin');
+    const body = (await dashboard(auth)).body as DashboardDto;
+    expect(body.nfc).toMatchObject({
+      activeChips: 1,
+      newChipsThisWeek: 1,
+      payments: {
+        count: 3,
+        previousCount: 1,
+        volumes: [
+          { currency: 'CDF', total: '40000.5' },
+          { currency: 'USD', total: '12' },
+        ],
+      },
+    });
+    expect(body.nfc!.recentPayments).toHaveLength(5);
+    expect(body.nfc!.recentPayments[0]).toMatchObject({
+      status: 'FAILED',
+      amount: '9',
+      currency: 'USD',
+      account: { displayName: 'Payeur Mbuyi' },
+      merchant: { displayName: expect.stringMatching(/^Boutique/) },
+    });
+  });
+
   it('chaque bloc suit la permission de son écran', async () => {
     // Finance : comptes et journal, pas de KYC
     const finance = await loginAs('Finance');
@@ -185,6 +259,31 @@ describe('Tableau de bord (D38)', () => {
     expect(s.accounts).not.toBeNull();
     expect(s.kyc).not.toBeNull();
     expect(s.recentActivity).toBeNull();
+  });
+
+  it('sans « Puces NFC : voir », pas de bloc NFC', async () => {
+    const perms = await db.permission.findMany({
+      where: {
+        OR: [
+          { screen: 'DASHBOARD', action: 'VIEW' },
+          { screen: 'ACCOUNTS', action: 'VIEW' },
+        ],
+      },
+    });
+    await db.role.create({
+      data: {
+        name: 'Tableau et comptes',
+        permissions: { create: perms.map((p) => ({ permissionId: p.id })) },
+      },
+    });
+    const admin = await createAdmin('Tableau et comptes');
+    const session = await login(admin.email);
+    const body = (await dashboard({ Authorization: `Bearer ${session.accessToken}` }))
+      .body as DashboardDto;
+    expect(body.accounts).not.toBeNull();
+    expect(body.nfc).toBeNull();
+    expect(body.kyc).toBeNull();
+    expect(body.recentActivity).toBeNull();
   });
 
   it('refuse un rôle sans « Tableau de bord : voir »', async () => {
