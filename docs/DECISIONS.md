@@ -339,3 +339,14 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Bandeau discret « Soldes et portefeuilles en CDF / USD » réservé au grand livre (phase 2).
 - La liste des comptes accepte toujours `/admin/comptes?q=…` (recherche préremplie), même si le tableau de bord n'a plus de champ de recherche.
 - Aucune migration.
+
+## D39 — Nouveau menu latéral et profil en haut à droite
+
+- D'après la maquette « menu » du porteur du projet (05/12/2026). Choix du porteur : entrées de phase 2 grisées « Bientôt » ; écrans d'administration dans un sous-menu « Paramètres » ; profil en haut à droite ; encart conservé.
+- **Marque** : logo « K », « KinPay Cash », sous-titre « Plateforme d'Administration ».
+- **Liste sans titres de section**, dans l'ordre de la maquette : Tableau de bord ; Comptes clients, Agents, Marchands (chacun ouvre son onglet de l'écran Comptes, `?type=clients|agents|marchands`) ; Puce NFC ; Cartes virtuelles, Portefeuilles Crypto, Transactions (grisés) ; KYC / Vérification (avec la pastille des dossiers en attente) ; Rapports & Statistiques, Support, Contenu du site (grisés) ; Paramètres.
+- **Entrées « Bientôt »** : grisées, non cliquables et hors du parcours au clavier, visibles par tous les rôles.
+- **Paramètres** se déplie : Devises et taux, Administrateurs, Rôles et permissions, Journal d'audit. Le sous-menu s'ouvre de lui-même sur l'un de ses écrans. Comme toute entrée, chaque écran n'apparaît qu'avec sa permission « Voir », et Paramètres disparaît s'il est vide.
+- **Encart décoratif** « KinPay Cash — Votre argent vous accompagne partout » en bas, avec une carte illustrée marquée « KinPay » (pas « VISA »). Il est masqué si l'écran fait moins de 720 px de haut.
+- **Profil** : photo, nom et rôle en haut à droite de chaque écran (dans l'en-tête de page). Le menu propose « Modifier ma photo » (D35) et « Se déconnecter ». Sur téléphone, seule la photo est affichée.
+- Aucune migration ; aucun changement d'API.
