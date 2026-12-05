@@ -9,6 +9,7 @@
 Tu es un développeur full-stack senior. Tu construis la première version de **KinPay**, un portefeuille mobile congolais (RDC) qui permet d'envoyer, recevoir et payer par QR code, en francs congolais (CDF) et en dollars (USD).
 
 Cette première livraison couvre **uniquement** :
+
 1. le **site web public** (page d'accueil) ;
 2. la **console d'administration – phase 1** : connexion, tableau de bord, comptes, validation KYC, rôles et permissions, devises / taux / frais / modules, journal d'audit.
 
@@ -18,7 +19,7 @@ Le grand livre, les transactions, les applications mobiles client et agent viend
 
 ## Stack imposée
 
-- **Front** : Angular 18+ (composants *standalone*, signals, nouveau control flow `@if` / `@for`), TypeScript strict, SCSS, Angular Router avec *lazy loading*, Reactive Forms. Pas de bibliothèque d'UI lourde : composants maison qui suivent la charte ci-dessous (Angular CDK autorisé pour les menus, dialogues et l'accessibilité).
+- **Front** : Angular 18+ (composants _standalone_, signals, nouveau control flow `@if` / `@for`), TypeScript strict, SCSS, Angular Router avec _lazy loading_, Reactive Forms. Pas de bibliothèque d'UI lourde : composants maison qui suivent la charte ci-dessous (Angular CDK autorisé pour les menus, dialogues et l'accessibilité).
 - **API** : Node.js 20 + Express + TypeScript, validation des entrées avec Zod, architecture en couches (routes → contrôleurs → services → dépôts).
 - **Base de données** : PostgreSQL 16 avec Prisma (schéma + migrations + seed).
 - **Authentification** : e-mail + mot de passe, hachage Argon2id, JWT d'accès court (15 min) + jeton de rafraîchissement en cookie `httpOnly`, `secure`, `sameSite=strict`, révocable en base.
@@ -29,18 +30,18 @@ Le grand livre, les transactions, les applications mobiles client et agent viend
 
 ## Charte graphique (reprendre exactement)
 
-| Jeton | Valeur |
-| --- | --- |
-| Police | Inter (400, 500, 600, 700, 800) |
-| Bleu principal | `#1D5BD6` (survol `#1747A8`) |
-| Bleu clair (fonds, badges) | `#E8EFFD` |
+| Jeton                                  | Valeur                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| Police                                 | Inter (400, 500, 600, 700, 800)                                               |
+| Bleu principal                         | `#1D5BD6` (survol `#1747A8`)                                                  |
+| Bleu clair (fonds, badges)             | `#E8EFFD`                                                                     |
 | Bleu nuit (menu latéral, pied de page) | `#0B1F44` ; bordures `#2E4677` ; texte `#C9D3E6` ; titres de groupe `#8FA3C7` |
-| Fond de page | `#F5F7FB` ; cartes `#FFFFFF`, bordure `#E3E8F0`, séparateurs `#EEF1F6` |
-| Texte | `#0F172A` ; secondaire `#5B6474` |
-| Succès | texte `#0F6B41` sur `#E6F4EC` ; bouton `#0F7B4B` |
-| Attention | texte `#7A4500` sur `#FFF4E0` ; pastille `#F59E0B` |
-| Danger | texte `#A31F14` sur `#FDECEA` ; bordure `#E8A39C` |
-| Rayons | 8 px (champs, boutons), 12 px (cartes), 999 px (badges) |
+| Fond de page                           | `#F5F7FB` ; cartes `#FFFFFF`, bordure `#E3E8F0`, séparateurs `#EEF1F6`        |
+| Texte                                  | `#0F172A` ; secondaire `#5B6474`                                              |
+| Succès                                 | texte `#0F6B41` sur `#E6F4EC` ; bouton `#0F7B4B`                              |
+| Attention                              | texte `#7A4500` sur `#FFF4E0` ; pastille `#F59E0B`                            |
+| Danger                                 | texte `#A31F14` sur `#FDECEA` ; bordure `#E8A39C`                             |
+| Rayons                                 | 8 px (champs, boutons), 12 px (cartes), 999 px (badges)                       |
 
 Règles : boutons et champs de 40 à 46 px de haut, contrastes AA, vraies balises `<button>`, `<a>`, `<label>`, navigation au clavier, `aria-label` sur les boutons à icône, mise en page responsive (le menu latéral passe au-dessus du contenu sur mobile, les tableaux défilent horizontalement dans leur cadre). Interface entièrement **en français**, montants formatés `fr-CD` (`25 000 FC`, `1 230 $`).
 
@@ -56,6 +57,7 @@ Une seule page, contenu en français, **sans faux témoignages ni chiffres inven
    - **Client** — « Mon portefeuille KinPay » → `/client` (page « Bientôt disponible »)
 
    puis bouton principal « Ouvrir un compte » (ancre vers le téléchargement).
+
 2. **Bannière** : badge « Portefeuille mobile · CDF et USD », titre « Envoyez, recevez et payez en scannant un QR code. », texte d'accroche, boutons Google Play / App Store marqués « Bientôt sur », illustration d'un téléphone affichant un paiement QR.
 3. **Services** (4 cartes) : transferts par QR ; dépôt et retrait mobile money (M-Pesa, Airtel Money, Orange Money, Afrimoney) ; factures et recharge ; CDF et USD.
 4. **Ouvrir un compte en 3 étapes** : numéro + code SMS + PIN ; vérification d'identité ; alimenter et payer.
@@ -71,23 +73,24 @@ Les textes à fournir par KinPay restent des **variables de configuration** affi
 ## 2. Console d'administration (`/admin`)
 
 ### Gabarit commun
-- **Menu latéral bleu nuit** (240 px) : logo KinPay + étiquette « Admin » ; groupes *Pilotage* (Tableau de bord), *Comptes* (Clients, agents, marchands ; Validation KYC avec pastille orange du nombre de dossiers en attente), *Paramètres* (Devises, taux et frais ; Modules), *Administration* (Rôles et permissions ; Journal d'audit), *Autres* (Support ; Contenu du site — pages « Bientôt disponible »). L'élément actif est sur fond bleu `#1D5BD6`.
+
+- **Menu latéral bleu nuit** (240 px) : logo KinPay + étiquette « Admin » ; groupes _Pilotage_ (Tableau de bord), _Comptes_ (Clients, agents, marchands ; Validation KYC avec pastille orange du nombre de dossiers en attente), _Paramètres_ (Devises, taux et frais ; Modules), _Administration_ (Rôles et permissions ; Journal d'audit), _Autres_ (Support ; Contenu du site — pages « Bientôt disponible »). L'élément actif est sur fond bleu `#1D5BD6`.
 - **Tout en bas du menu latéral** : bloc de l'utilisateur connecté — avatar avec ses initiales, **nom complet**, **nom du rôle**, puis bouton « Se déconnecter ». Ces informations viennent de `GET /api/admin/me`.
 - Les entrées du menu et les boutons d'action sont **masqués** si l'utilisateur n'a pas la permission correspondante (et l'API refuse de toute façon, voir Règles).
 - En-tête de page blanc : titre, sous-titre, actions à droite.
 
 ### Écrans
 
-| # | Route | Contenu |
-| --- | --- | --- |
-| 1 | `/admin/connexion` | Panneau gauche bleu nuit (« Espace d'administration », rappel que tout est journalisé) ; formulaire e-mail + mot de passe, lien « Mot de passe oublié ? », bouton « Se connecter », mention « Après 5 essais incorrects, le compte est bloqué 30 minutes ». **Pas de double authentification dans cette version.** |
-| 2 | `/admin` | 4 indicateurs (clients, agents, marchands, dossiers KYC en attente en carte orange avec lien) ; tableau des dossiers KYC les plus anciens avec bouton « Examiner » ; répartition des clients par statut KYC en barres ; 3 dernières actions du journal d'audit ; encadré pointillé « Volumes et soldes en CDF / USD — branché sur le grand livre en phase 2 ». |
-| 3 | `/admin/comptes` | Onglets Clients / Agents / Marchands avec compteurs ; filtres recherche (nom, téléphone, e-mail), statut, niveau KYC, date d'inscription ; tableau paginé côté serveur (titulaire + e-mail, téléphone, badge niveau KYC, badge statut, date, « Voir la fiche ») ; boutons « Exporter (CSV) » et « + Créer un compte ». |
-| 4 | `/admin/comptes/:id` | Fil d'Ariane ; nom + badges type / statut / niveau KYC ; actions « Réinitialiser le code PIN », « Envoyer un SMS » (désactivé, phase 2), « Bloquer / Débloquer le compte » (motif obligatoire, confirmation) ; carte Identité ; carte KYC et plafonds (vignettes des documents via URL signée, tableau des plafonds CDF/USD du niveau) ; encadré pointillé portefeuilles « phase 2 » ; historique administratif du compte (tiré du journal d'audit) ; notes internes. |
-| 5 | `/admin/kyc` | File d'attente à gauche (filtre par type, ancienneté en rouge au-delà de 48 h) ; dossier sélectionné à droite : pièce recto, verso, selfie ; informations déclarées (numéro de pièce masqué sauf 4 derniers chiffres) ; liste de points de contrôle à cocher ; motif (photo illisible, pièce expirée, selfie non conforme, informations incohérentes) ; boutons « Refuser », « Demander un complément », « Valider le niveau N ». |
-| 6 | `/admin/roles` | Liste des rôles avec nombre d'administrateurs ; matrice de permissions du rôle sélectionné (écrans × Voir / Créer-modifier / Valider / Supprimer) ; « Enregistrer » ; liste des administrateurs du rôle avec statut et dernière activité ; « Inviter un administrateur » (e-mail d'invitation avec lien à usage unique valable 48 h). |
-| 7 | `/admin/parametres` | Devises actives (CDF par défaut, USD) ; taux de change USD→CDF achat et vente, source (manuelle / API), date et auteur de la dernière mise à jour ; grille de frais par opération (frais fixe, %, minimum, maximum, payé par) ; interrupteurs des modules avec la phase prévue. Toute modification passe par une fenêtre de confirmation qui montre l'ancienne et la nouvelle valeur. |
-| 8 | `/admin/audit` | Filtres administrateur, type d'action, période ; tableau date/heure, administrateur, badge type + action, cible, détail, adresse IP (masquée au dernier octet) ; export CSV ; mention « ne peut être ni modifié ni supprimé ». |
+| #   | Route                                            | Contenu                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `/admin/connexion`                               | Panneau gauche bleu nuit (« Espace d'administration », rappel que tout est journalisé) ; formulaire e-mail + mot de passe, lien « Mot de passe oublié ? », bouton « Se connecter », mention « Après 5 essais incorrects, le compte est bloqué 30 minutes ». **Pas de double authentification dans cette version.**                                                                                                                                                    |
+| 2   | `/admin`                                         | 4 indicateurs (clients, agents, marchands, dossiers KYC en attente en carte orange avec lien) ; tableau des dossiers KYC les plus anciens avec bouton « Examiner » ; répartition des clients par statut KYC en barres ; 3 dernières actions du journal d'audit ; encadré pointillé « Volumes et soldes en CDF / USD — branché sur le grand livre en phase 2 ».                                                                                                        |
+| 3   | `/admin/comptes?type=clients\|agents\|marchands` | Un écran par type (« Comptes clients », « Agents », « Marchands » dans le menu, D39), sans onglets ; filtres recherche (nom, téléphone, e-mail), statut, niveau KYC, date d'inscription ; tableau paginé côté serveur (titulaire + e-mail, téléphone, badge niveau KYC, badge statut, date, « Voir la fiche ») ; boutons « Exporter (CSV) » et « + Créer un client / un agent / un marchand » (type fixé par l'écran).                                                |
+| 4   | `/admin/comptes/:id`                             | Fil d'Ariane ; nom + badges type / statut / niveau KYC ; actions « Réinitialiser le code PIN », « Envoyer un SMS » (désactivé, phase 2), « Bloquer / Débloquer le compte » (motif obligatoire, confirmation) ; carte Identité ; carte KYC et plafonds (vignettes des documents via URL signée, tableau des plafonds CDF/USD du niveau) ; encadré pointillé portefeuilles « phase 2 » ; historique administratif du compte (tiré du journal d'audit) ; notes internes. |
+| 5   | `/admin/kyc`                                     | File d'attente à gauche (filtre par type, ancienneté en rouge au-delà de 48 h) ; dossier sélectionné à droite : pièce recto, verso, selfie ; informations déclarées (numéro de pièce masqué sauf 4 derniers chiffres) ; liste de points de contrôle à cocher ; motif (photo illisible, pièce expirée, selfie non conforme, informations incohérentes) ; boutons « Refuser », « Demander un complément », « Valider le niveau N ».                                     |
+| 6   | `/admin/roles`                                   | Liste des rôles avec nombre d'administrateurs ; matrice de permissions du rôle sélectionné (écrans × Voir / Créer-modifier / Valider / Supprimer) ; « Enregistrer » ; liste des administrateurs du rôle avec statut et dernière activité ; « Inviter un administrateur » (e-mail d'invitation avec lien à usage unique valable 48 h).                                                                                                                                 |
+| 7   | `/admin/parametres`                              | Devises actives (CDF par défaut, USD) ; taux de change USD→CDF achat et vente, source (manuelle / API), date et auteur de la dernière mise à jour ; grille de frais par opération (frais fixe, %, minimum, maximum, payé par) ; interrupteurs des modules avec la phase prévue. Toute modification passe par une fenêtre de confirmation qui montre l'ancienne et la nouvelle valeur.                                                                                 |
+| 8   | `/admin/audit`                                   | Filtres administrateur, type d'action, période ; tableau date/heure, administrateur, badge type + action, cible, détail, adresse IP (masquée au dernier octet) ; export CSV ; mention « ne peut être ni modifié ni supprimé ».                                                                                                                                                                                                                                        |
 
 ---
 
