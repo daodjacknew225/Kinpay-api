@@ -917,7 +917,7 @@ paths:
     put:
       tags:
         - Comptes
-      summary: Remplace la photo du compte (image envoyée telle quelle, 1 Mo au plus)
+      summary: Remplace la photo du compte, ou le logo d'un marchand (image envoyée telle quelle, 1 Mo au plus)
       x-permission: ACCOUNTS:EDIT
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -948,7 +948,7 @@ paths:
     delete:
       tags:
         - Comptes
-      summary: Retire la photo téléversée (la fiche revient au selfie KYC ou aux initiales)
+      summary: Retire la photo ou le logo téléversé (la fiche revient au selfie KYC, sauf pour un marchand, ou aux initiales)
       x-permission: ACCOUNTS:EDIT
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -2561,7 +2561,7 @@ components:
         photoUrl:
           type: string
           nullable: true
-          description: Photo (lien signé de 5 min) téléversée, sinon selfie du dossier KYC validé (avec « Validation KYC - voir ») ; null = initiales
+          description: Photo (logo pour un marchand, lien signé de 5 min) téléversée, sinon selfie du dossier KYC validé (avec « Validation KYC - voir », jamais pour un marchand) ; null = initiales
     AccountList:
       type: object
       required: [items, page, pageSize, total, counts]
@@ -2824,7 +2824,7 @@ components:
         photo:
           type: object
           nullable: true
-          description: Photo (lien signé de 5 min) téléversée par l'équipe, sinon selfie du dernier dossier KYC validé (avec « Validation KYC - voir ») ; null = initiales
+          description: Photo (logo pour un marchand, lien signé de 5 min) téléversée par l'équipe, sinon selfie du dernier dossier KYC validé (avec « Validation KYC - voir », jamais pour un marchand) ; null = initiales
           required: [url, source]
           properties:
             url:

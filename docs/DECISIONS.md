@@ -354,3 +354,10 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Profil** : photo, nom et rôle. Le menu propose « Modifier ma photo » (D35) et « Se déconnecter ». Sur téléphone, seule la photo est affichée.
 - **Titre de l'écran** (icône, titre, sous-titre et boutons) sous l'en-tête, dans la page : il défile avec elle. Le tableau de bord n'a plus sa propre date ni sa propre cloche (D38) ; son sous-titre devient « Vue d'ensemble de l'activité de KinPay Cash. ».
 - Aucune migration ; aucun changement d'API.
+
+## D40 — Photo des agents, logo des marchands, dès la création
+
+- À la demande du porteur du projet (05/12/2026) : les agents ont une photo, comme les clients, et les marchands un **logo**. Choix du porteur : le logo **remplace** la photo du marchand ; photo ou logo **facultatif dès la création**.
+- **Logo du marchand** : même emplacement que la photo (colonne `comptes.photo_cle`, routes `PUT|DELETE /admin/accounts/:id/photo`, JPEG, PNG ou WebP, 1 Mo au plus, contenu vérifié, stockage privé). Le selfie du gérant ne le remplace jamais : sans logo, initiales. Affiché en carré arrondi, image entière (non rognée) sur fond blanc ; la console le réduit à 512 px en gardant la transparence (PNG). Journal : « Logo ajouté / remplacé / retiré ».
+- **Fenêtres « Créer un client / un agent »** : champ « Photo (facultatif) » ; **« Créer un marchand »** : « Logo (facultatif) », avec aperçu. Le compte est créé, puis l'image est envoyée ; si l'envoi échoue, le compte reste créé et la console le signale (l'image peut être ajoutée depuis la fiche).
+- Aucune migration.

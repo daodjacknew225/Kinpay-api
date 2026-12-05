@@ -234,7 +234,7 @@ export interface AccountListItemDto {
   kycPending: boolean;
   status: AccountStatus;
   createdAt: string;
-  /** Photo (lien signé de 5 min), comme sur la fiche (D33) ; null = initiales. */
+  /** Photo (logo pour un marchand, lien signé de 5 min), comme sur la fiche (D33, D40) ; null = initiales. */
   photoUrl: string | null;
 }
 
@@ -337,7 +337,8 @@ export interface AccountDetailDto {
   createdBy: string | null;
   /**
    * Photo (lien signé de 5 min) : téléversée par l'équipe, sinon selfie du dernier dossier KYC validé
-   * (visible avec « Validation KYC : voir ») ; null = initiales (D33).
+   * (visible avec « Validation KYC : voir ») ; null = initiales (D33). Pour un marchand, c'est son
+   * logo, toujours téléversé : jamais le selfie du gérant (D40).
    */
   photo: { url: string; source: 'UPLOAD' | 'KYC' } | null;
   lastLoginAt: string | null;

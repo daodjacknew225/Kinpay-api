@@ -39,7 +39,7 @@ export const AUDIT_ACTIONS = {
   ACCOUNT_PIN_RESET: { type: 'ACCOUNT', label: 'Code PIN réinitialisé' },
   ACCOUNT_NOTE_ADDED: { type: 'ACCOUNT', label: 'Note interne ajoutée' },
   ACCOUNTS_EXPORTED: { type: 'ACCOUNT', label: 'Comptes exportés (CSV)' },
-  ACCOUNT_PHOTO_UPDATED: { type: 'ACCOUNT', label: 'Photo du compte modifiée' },
+  ACCOUNT_PHOTO_UPDATED: { type: 'ACCOUNT', label: 'Photo ou logo du compte modifié' },
 
   // KYC (sprint 2)
   KYC_SUBMITTED: { type: 'KYC', label: 'Dossier déposé' },

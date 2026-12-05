@@ -65,7 +65,8 @@ function toListItem(a: AccountListRow, photoUrl: string | null = null): AccountL
 
 /**
  * Liste paginée. Photo de chaque ligne comme sur la fiche (D33) : téléversée, sinon selfie du
- * dossier validé si l'administrateur peut voir les documents KYC.
+ * dossier validé si l'administrateur peut voir les documents KYC. Un marchand n'a que son logo
+ * téléversé : le selfie du gérant ne le remplace pas (D40).
  */
 export async function listAccounts(
   q: ListAccountsQuery,
@@ -81,7 +82,7 @@ export async function listAccounts(
   const selfies = canSeeDocuments
     ? await repo.approvedSelfies(
         db,
-        rows.filter((r) => !r.photoKey).map((r) => r.id),
+        rows.filter((r) => !r.photoKey && r.type !== 'MERCHANT').map((r) => r.id),
       )
     : new Map<string, string>();
   const photoOf = (r: AccountListRow): string | null => {
@@ -186,7 +187,7 @@ export async function getAccount(id: string, actor: AuthenticatedAdmin): Promise
     pinResetRequired: a.pinResetRequired,
     createdAt: a.createdAt.toISOString(),
     createdBy: authorName(creator),
-    photo: accountPhoto(a.photoKey, approved, canSeeDocuments),
+    photo: accountPhoto(a.photoKey, approved, canSeeDocuments && a.type !== 'MERCHANT'),
     lastLoginAt: a.lastLoginAt?.toISOString() ?? null,
     kyc: approved
       ? {
@@ -245,7 +246,10 @@ export async function getAccount(id: string, actor: AuthenticatedAdmin): Promise
   };
 }
 
-/** Photo téléversée, sinon selfie du dossier validé (si l'admin peut voir les documents KYC). */
+/**
+ * Photo téléversée, sinon selfie du dossier validé (si l'admin peut voir les documents KYC et que le
+ * compte n'est pas un marchand : son image est un logo, D40).
+ */
 function accountPhoto(
   photoKey: string | null,
   approved: { documents: { kind: string; storageKey: string }[] } | undefined,
@@ -263,6 +267,11 @@ async function removePhotoFile(key: string | null): Promise<void> {
   } catch (err) {
     logger.warn({ err, key }, 'Ancienne photo non supprimée');
   }
+}
+
+/** Image du compte : logo pour un marchand, photo du titulaire sinon (D40). */
+function imageNoun(type: string): 'Logo' | 'Photo' {
+  return type === 'MERCHANT' ? 'Logo' : 'Photo';
 }
 
 /** Remplace la photo du compte (D33) ; l'ancien fichier est supprimé une fois la base à jour. */
@@ -285,7 +294,9 @@ export async function setAccountPhoto(
       targetType: 'ACCOUNT',
       targetId: id,
       targetLabel: accountDisplayName(account),
-      detail: account.photoKey ? 'Photo remplacée' : 'Photo ajoutée',
+      detail: `${imageNoun(account.type)} ${account.photoKey ? 'remplacé' : 'ajouté'}${
+        account.type === 'MERCHANT' ? '' : 'e'
+      }`,
     });
   });
   await removePhotoFile(account.photoKey);
@@ -303,7 +314,7 @@ export async function removeAccountPhoto(id: string, ctx: RequestContext): Promi
       targetType: 'ACCOUNT',
       targetId: id,
       targetLabel: accountDisplayName(account),
-      detail: 'Photo retirée',
+      detail: account.type === 'MERCHANT' ? 'Logo retiré' : 'Photo retirée',
     });
   });
   await removePhotoFile(account.photoKey);

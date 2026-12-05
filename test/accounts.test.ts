@@ -477,6 +477,65 @@ describe('photo du compte (D33)', () => {
     expect(photoOf(financeItems, uploaded.id)).not.toBeNull();
   });
 
+  it('marchand : logo téléversé seulement, jamais le selfie du gérant ; journal « Logo » (D40)', async () => {
+    const { admin, auth } = await loginAs('Conformité');
+    const shop = await account({ type: 'MERCHANT', businessName: 'Pharmacie Lumière' });
+    await db.kycSubmission.create({
+      data: {
+        accountId: shop.id,
+        profile: 'MERCHANT',
+        requestedLevel: 2,
+        status: 'APPROVED',
+        idType: 'PASSPORT',
+        idNumberEncrypted: encrypt('AB1234567'),
+        idLast4: '4567',
+        checklist: {},
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        documents: {
+          create: [
+            {
+              kind: 'SELFIE',
+              storageKey: `kyc/${shop.id}/selfie.jpg`,
+              mimeType: 'image/jpeg',
+              size: 10,
+            },
+          ],
+        },
+      },
+    });
+    const url = `/api/admin/accounts/${shop.id}`;
+    const detail = async () => (await request(app).get(url).set(auth)).body as AccountDetailDto;
+    const row = async () =>
+      (await list(auth, { type: 'MERCHANT' })).items.find((i) => i.id === shop.id)!;
+    expect((await detail()).photo).toBeNull();
+    expect((await row()).photoUrl).toBeNull();
+
+    await request(app)
+      .put(`${url}/photo`)
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(204);
+    expect((await detail()).photo?.source).toBe('UPLOAD');
+    expect((await row()).photoUrl).toMatch(/\/comptes\/photos\/.+\.png\?.*signature=/);
+    await request(app)
+      .put(`${url}/photo`)
+      .set(auth)
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(204);
+    await request(app).delete(`${url}/photo`).set(auth).expect(204);
+    expect((await detail()).photo).toBeNull();
+    const details = (
+      await db.auditLog.findMany({
+        where: { action: 'ACCOUNT_PHOTO_UPDATED', targetId: shop.id },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).map((l) => l.detail);
+    expect(details).toEqual(['Logo ajouté', 'Logo remplacé', 'Logo retiré']);
+  });
+
   it('sans « Validation KYC : voir », pas de selfie : initiales', async () => {
     const reviewer = await loginAs('Conformité');
     const a = await withApprovedSelfie(reviewer.admin.id);
