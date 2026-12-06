@@ -41,7 +41,7 @@ jobs:
       FILE_URL_SECRET: ci-only-file-url-secret-not-used-anywhere-else-01234
       SMTP_HOST: localhost
       SMTP_PORT: '1025'
-      SMTP_FROM: KinPay <no-reply@kinpay.local>
+      SMTP_FROM: KinPay Cash <no-reply@kinpay.local>
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
