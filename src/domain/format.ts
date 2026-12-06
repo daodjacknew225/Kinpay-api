@@ -174,3 +174,17 @@ export function formatMoney(
   const sign = symbol ?? (currency === 'CDF' ? 'FC' : currency === 'USD' ? '$' : currency);
   return `${formatNumber(n, decimals)} ${sign}`;
 }
+
+/** Référence lisible d'une transaction : « KP-20261206-000123 » (date de Kinshasa, numéro unique). */
+export function transactionReference(number: number, createdAt: Date | string): string {
+  const p = parts(createdAt, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  return `KP-${p['year']}${p['month']}${p['day']}-${String(number).padStart(6, '0')}`;
+}
+
+/** Numéro d'une transaction tiré de sa référence (« KP-20261206-000123 », « 123 ») ; null sinon. */
+export function parseTransactionReference(value: string): number | null {
+  const match = value.trim().match(/^(?:KP-\d{8}-)?(\d{1,10})$/i);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}

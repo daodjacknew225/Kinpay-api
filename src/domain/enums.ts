@@ -179,7 +179,15 @@ export const FEE_PAYER_LABELS: Record<FeePayer, string> = {
   CLIENT: 'Client',
 };
 
-export const AUDIT_TYPES = ['AUTH', 'KYC', 'ACCOUNT', 'SETTINGS', 'ROLES', 'NFC'] as const;
+export const AUDIT_TYPES = [
+  'AUTH',
+  'KYC',
+  'ACCOUNT',
+  'SETTINGS',
+  'ROLES',
+  'NFC',
+  'TRANSACTION',
+] as const;
 export type AuditType = (typeof AUDIT_TYPES)[number];
 export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   AUTH: 'Connexion',
@@ -188,6 +196,7 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   SETTINGS: 'Paramètres',
   ROLES: 'Rôles',
   NFC: 'Puces NFC',
+  TRANSACTION: 'Transactions',
 };
 
 // ── Puces NFC (D34) ──────────────────────────────────────────
@@ -280,3 +289,27 @@ export const SITE_SETTING_PLACEHOLDERS: Record<SiteSettingKey, string> = {
   SUPPORT_PHONE: '[TÉLÉPHONE DU SUPPORT]',
   SUPPORT_EMAIL: '[E-MAIL DU SUPPORT]',
 };
+
+// ── Portefeuilles et grand livre (D41) ───────────────────────
+
+export const LEDGER_TRANSACTION_TYPES = ['AGENT_FUNDING', 'ADJUSTMENT', 'REVERSAL'] as const;
+export type LedgerTransactionType = (typeof LEDGER_TRANSACTION_TYPES)[number];
+export const LEDGER_TRANSACTION_TYPE_LABELS: Record<LedgerTransactionType, string> = {
+  AGENT_FUNDING: 'Approvisionnement d’agent',
+  ADJUSTMENT: 'Ajustement',
+  REVERSAL: 'Contre-passation',
+};
+
+/** Comptes internes de KinPay, un par devise. */
+export const INTERNAL_WALLET_KINDS = ['TREASURY', 'FEES', 'COMMISSIONS', 'ADJUSTMENTS'] as const;
+export type InternalWalletKind = (typeof INTERNAL_WALLET_KINDS)[number];
+export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
+  TREASURY: 'Trésorerie KinPay',
+  FEES: 'Frais encaissés',
+  COMMISSIONS: 'Commissions versées',
+  ADJUSTMENTS: 'Ajustements',
+};
+
+/** Sens d'un ajustement : crédit (le solde augmente) ou débit. */
+export const ADJUSTMENT_DIRECTIONS = ['CREDIT', 'DEBIT'] as const;
+export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];

@@ -12,12 +12,14 @@ import type {
   FeePayer,
   FeeTierType,
   IdType,
+  InternalWalletKind,
   KycChecklistItem,
   KycDocumentKind,
   KycLevel,
   KycProfile,
   KycReason,
   KycStatus,
+  LedgerTransactionType,
   NfcChipStatus,
   NfcTransactionStatus,
   RateSource,
@@ -549,4 +551,91 @@ export interface DashboardDto {
   nfc: DashboardNfcDto | null;
   /** 5 dernières actions des administrateurs, hors connexions ; null sans « Journal d'audit : voir ». */
   recentActivity: AuditLogDto[] | null;
+}
+
+// ── Portefeuilles et grand livre (D41) ──
+
+/** Transaction du grand livre, vue d'une liste. */
+export interface LedgerTransactionDto {
+  id: string;
+  /** « KP-20261206-000123 » */
+  reference: string;
+  type: LedgerTransactionType;
+  currency: CurrencyCode;
+  amount: string;
+  fee: string;
+  commission: string;
+  /** Effet sur le compte concerné : crédit ou débit ; null si aucun compte n'est concerné. */
+  direction: 'CREDIT' | 'DEBIT' | null;
+  account: { id: string; displayName: string; type: AccountType } | null;
+  /** Référence du versement, du reçu… */
+  externalRef: string | null;
+  reason: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  /** Contre-passation : la transaction qu'elle annule. */
+  reverses: { id: string; reference: string } | null;
+  /** La contre-passation qui annule cette transaction. */
+  reversedBy: { id: string; reference: string } | null;
+}
+
+export type LedgerTransactionListResponse = Paginated<LedgerTransactionDto>;
+
+/** Écriture : mouvement signé sur un portefeuille (la somme d'une transaction vaut zéro). */
+export interface LedgerEntryDto {
+  id: string;
+  wallet: {
+    id: string;
+    /** Nom du compte, ou du compte interne (« Trésorerie KinPay »…) */
+    label: string;
+    accountId: string | null;
+    internalKind: InternalWalletKind | null;
+  };
+  amount: string;
+  balanceAfter: string;
+}
+
+/** GET /admin/transactions/:id */
+export interface LedgerTransactionDetailDto extends LedgerTransactionDto {
+  entries: LedgerEntryDto[];
+}
+
+/** Solde d'un compte dans une devise (zéro tant qu'aucune opération n'a eu lieu). */
+export interface WalletDto {
+  currency: CurrencyCode;
+  symbol: string;
+  decimals: number;
+  balance: string;
+  /** Devise désactivée : solde conservé, plus aucune opération. */
+  currencyActive: boolean;
+}
+
+/** GET /admin/accounts/:id/wallets — soldes et dernières transactions du compte. */
+export interface AccountWalletsDto {
+  wallets: WalletDto[];
+  recent: LedgerTransactionDto[];
+}
+
+/** GET /admin/transactions/ledger-check — contrôle d'équilibre du grand livre. */
+export interface LedgerCheckDto {
+  ok: boolean;
+  checkedAt: string;
+  /** Somme de tous les soldes par devise : zéro si le grand livre est équilibré. */
+  currencies: { currency: CurrencyCode; total: string; ok: boolean }[];
+  /** Portefeuilles dont le solde diffère de la somme de leurs écritures. */
+  mismatches: {
+    walletId: string;
+    label: string;
+    currency: CurrencyCode;
+    balance: string;
+    entriesTotal: string;
+  }[];
+  /** Transactions dont les écritures ne s'annulent pas. */
+  unbalancedTransactions: { id: string; reference: string }[];
+}
+
+/** Réponse d'une opération : la transaction créée (ou déjà créée avec la même clé). */
+export interface LedgerOperationResultDto {
+  id: string;
+  reference: string;
 }

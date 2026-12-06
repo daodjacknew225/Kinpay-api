@@ -42,6 +42,7 @@ enum Screen {
   SUPPORT
   SITE_CONTENT
   NFC
+  TRANSACTIONS
 }
 
 enum AccountType {
@@ -131,6 +132,7 @@ enum AuditType {
   SETTINGS
   ROLES
   NFC
+  TRANSACTION
 }
 
 /// Statut d'une puce NFC (D34)
@@ -146,6 +148,22 @@ enum NfcTransactionStatus {
   SUCCEEDED
   FAILED
   CANCELLED
+}
+
+/// Compte interne de KinPay, un par devise (D41)
+enum InternalWalletKind {
+  /// Argent réel encaissé par KinPay : contrepartie de la monnaie électronique émise
+  TREASURY
+  FEES
+  COMMISSIONS
+  ADJUSTMENTS
+}
+
+/// Type d'une transaction du grand livre (D41) ; d'autres types viendront aux sprints 5 et 6
+enum LedgerTransactionType {
+  AGENT_FUNDING
+  ADJUSTMENT
+  REVERSAL
 }
 
 enum AdminTokenType {
@@ -295,8 +313,10 @@ model Account {
   kycSubmissions KycSubmission[]
   notes          InternalNote[]
   nfcChips       NfcChip[]
-  nfcPayments    NfcTransaction[] @relation("NfcPayer")
-  nfcSales       NfcTransaction[] @relation("NfcMerchant")
+  nfcPayments    NfcTransaction[]    @relation("NfcPayer")
+  nfcSales       NfcTransaction[]    @relation("NfcMerchant")
+  wallets        Wallet[]
+  transactions   LedgerTransaction[]
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -379,8 +399,9 @@ model Currency {
   isDefault Boolean      @default(false) @map("par_defaut")
   isActive  Boolean      @default(true) @map("active")
 
-  limits KycLevelLimit[]
-  fees   Fee[]
+  limits  KycLevelLimit[]
+  fees    Fee[]
+  wallets Wallet[]
 
   @@map("devises")
 }
@@ -553,4 +574,78 @@ model NfcTransaction {
   @@index([accountId, createdAt])
   @@index([status, createdAt])
   @@map("transactions_nfc")
+}
+
+// ─── Portefeuilles et grand livre (D41) ───────────────────────
+
+/// Portefeuille d'un compte, ou compte interne de KinPay, dans une devise.
+/// Le solde est la somme des écritures (vérifiée par le contrôle d'équilibre) ;
+/// celui d'un compte client, agent ou marchand ne peut pas être négatif (contrainte CHECK).
+model Wallet {
+  id           String              @id @default(uuid()) @db.Char(36)
+  accountId    String?             @map("compte_id") @db.Char(36)
+  internalKind InternalWalletKind? @map("type_interne")
+  currency     String              @map("devise") @db.VarChar(10)
+  balance      Decimal             @default(0) @map("solde") @db.Decimal(28, 8)
+  createdAt    DateTime            @default(now()) @map("cree_le")
+  updatedAt    DateTime            @updatedAt @map("modifie_le")
+
+  account     Account?      @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  currencyRef Currency      @relation(fields: [currency], references: [code])
+  entries     LedgerEntry[]
+
+  @@unique([accountId, currency])
+  @@unique([internalKind, currency])
+  @@map("portefeuilles")
+}
+
+/// Transaction du grand livre : jamais modifiée ni supprimée (triggers) ; une erreur se corrige
+/// par une contre-passation. Référence affichée : KP-AAAAMMJJ-numéro.
+model LedgerTransaction {
+  id             String                @id @default(uuid()) @db.Char(36)
+  number         Int                   @unique @default(autoincrement()) @map("numero")
+  type           LedgerTransactionType
+  currency       String                @map("devise") @db.VarChar(10)
+  /// Montant de l'opération (toujours positif)
+  amount         Decimal               @map("montant") @db.Decimal(28, 8)
+  fee            Decimal               @default(0) @map("frais") @db.Decimal(28, 8)
+  commission     Decimal               @default(0) @db.Decimal(28, 8)
+  /// Compte concerné (agent approvisionné, compte ajusté…)
+  accountId      String?               @map("compte_id") @db.Char(36)
+  /// Référence externe : versement, reçu…
+  externalRef    String?               @map("reference_externe") @db.VarChar(100)
+  reason         String?               @map("motif") @db.Text
+  /// Contre-passation : transaction annulée (une seule contre-passation par transaction)
+  reversesId     String?               @unique @map("annule_transaction_id") @db.Char(36)
+  /// Clé envoyée par la console : un double envoi ne crée pas deux transactions
+  idempotencyKey String                @unique @map("cle_idempotence") @db.VarChar(64)
+  createdById    String?               @map("cree_par_id") @db.Char(36)
+  createdAt      DateTime              @default(now()) @map("cree_le")
+
+  account  Account?           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  reverses LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal LedgerTransaction? @relation("Reversal")
+  entries  LedgerEntry[]
+
+  @@index([createdAt(sort: Desc)])
+  @@index([accountId, createdAt])
+  @@index([type, createdAt])
+  @@map("transactions")
+}
+
+/// Écriture : mouvement signé sur un portefeuille. La somme des écritures d'une transaction vaut zéro.
+model LedgerEntry {
+  id            String   @id @default(uuid()) @db.Char(36)
+  transactionId String   @map("transaction_id") @db.Char(36)
+  walletId      String   @map("portefeuille_id") @db.Char(36)
+  amount        Decimal  @map("montant") @db.Decimal(28, 8)
+  balanceAfter  Decimal  @map("solde_apres") @db.Decimal(28, 8)
+  createdAt     DateTime @default(now()) @map("cree_le")
+
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id])
+  wallet      Wallet            @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@index([transactionId])
+  @@map("ecritures")
 }

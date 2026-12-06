@@ -19,6 +19,7 @@ import * as nfc from './modules/nfc/nfc.controller';
 import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
 import * as settings from './modules/settings/settings.controller';
+import * as transactions from './modules/transactions/transactions.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
 export function apiRoutes(): Router {
@@ -155,6 +156,17 @@ export function apiRoutes(): Router {
   admin.post('/nfc/chips/:id/replace', requirePermission('NFC', 'EDIT'), nfc.replaceChip);
   admin.post('/nfc/chips/:id/status', requirePermission('NFC', 'EDIT'), nfc.changeStatus);
   admin.get('/nfc/transactions', requirePermission('NFC', 'VIEW'), nfc.listTransactions);
+
+  // Portefeuilles et grand livre (D41) : consultation « voir », approvisionnement « modifier »,
+  // ajustement et contre-passation « valider »
+  const tx = (action: 'VIEW' | 'EDIT' | 'APPROVE') => requirePermission('TRANSACTIONS', action);
+  admin.get('/transactions', tx('VIEW'), transactions.list);
+  admin.get('/transactions/ledger-check', tx('VIEW'), transactions.ledgerCheck);
+  admin.get('/transactions/:id', tx('VIEW'), transactions.detail);
+  admin.post('/transactions/agent-funding', tx('EDIT'), transactions.fundAgent);
+  admin.post('/transactions/adjustments', tx('APPROVE'), transactions.adjust);
+  admin.post('/transactions/:id/reverse', tx('APPROVE'), transactions.reverse);
+  admin.get('/accounts/:id/wallets', tx('VIEW'), transactions.accountWallets);
 
   admin.get('/audit', requirePermission('AUDIT', 'VIEW'), audit.list);
   admin.get('/audit/export.csv', requirePermission('AUDIT', 'VIEW'), audit.exportCsv);

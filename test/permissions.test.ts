@@ -50,7 +50,7 @@ describe('Permissions vérifiées côté serveur', () => {
         .find((r) => r.name === name)!
         .permissions.map((p) => `${p.permission.screen}:${p.permission.action}`)
         .sort();
-    expect(keys('Super Admin')).toHaveLength(48);
+    expect(keys('Super Admin')).toHaveLength(52);
     expect(keys('Support')).toEqual([
       'ACCOUNTS:VIEW',
       'DASHBOARD:VIEW',
@@ -58,7 +58,19 @@ describe('Permissions vérifiées côté serveur', () => {
       'NFC:VIEW',
       'SUPPORT:EDIT',
       'SUPPORT:VIEW',
+      'TRANSACTIONS:VIEW',
     ]);
+    // Transactions (D41) : Finance ajuste et contre-passe, Opérations approvisionne, les autres consultent
+    expect(keys('Finance')).toEqual(
+      expect.arrayContaining(['TRANSACTIONS:VIEW', 'TRANSACTIONS:APPROVE']),
+    );
+    expect(keys('Finance')).not.toContain('TRANSACTIONS:EDIT');
+    expect(keys('Opérations')).toEqual(
+      expect.arrayContaining(['TRANSACTIONS:VIEW', 'TRANSACTIONS:EDIT']),
+    );
+    expect(keys('Opérations')).not.toContain('TRANSACTIONS:APPROVE');
+    expect(keys('Conformité')).toContain('TRANSACTIONS:VIEW');
+    expect(keys('Conformité')).not.toContain('TRANSACTIONS:EDIT');
     // Puces NFC (D34) : Opérations et Conformité modifient, Finance et Support consultent
     expect(keys('Opérations')).toEqual(expect.arrayContaining(['NFC:VIEW', 'NFC:EDIT']));
     expect(keys('Conformité')).toEqual(expect.arrayContaining(['NFC:VIEW', 'NFC:EDIT']));

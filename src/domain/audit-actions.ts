@@ -59,6 +59,11 @@ export const AUDIT_ACTIONS = {
   NFC_CHIP_UNBLOCKED: { type: 'NFC', label: 'Puce NFC débloquée' },
   NFC_CHIP_DEACTIVATED: { type: 'NFC', label: 'Puce NFC désactivée définitivement' },
 
+  // Portefeuilles et grand livre (D41)
+  TRANSACTION_AGENT_FUNDED: { type: 'TRANSACTION', label: 'Agent approvisionné' },
+  TRANSACTION_ADJUSTED: { type: 'TRANSACTION', label: 'Portefeuille ajusté' },
+  TRANSACTION_REVERSED: { type: 'TRANSACTION', label: 'Transaction contre-passée' },
+
   // Paramètres (sprint 3)
   CURRENCY_CREATED: { type: 'SETTINGS', label: 'Devise ajoutée' },
   CURRENCY_UPDATED: { type: 'SETTINGS', label: 'Devise modifiée' },

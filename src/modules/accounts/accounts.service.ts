@@ -40,6 +40,7 @@ import type { RequestContext } from '../../lib/request';
 import { deleteFile, saveFile, signedFileUrl } from '../../lib/storage';
 import type { AuthenticatedAdmin } from '../../types/express';
 import { recordAudit } from '../audit/audit.service';
+import { createAccountWallets } from '../transactions/ledger';
 import * as repo from './accounts.repository';
 import type { AccountFilter, AccountListRow } from './accounts.repository';
 
@@ -356,6 +357,7 @@ export async function createAccount(
         createdById: actor.id,
       },
     });
+    await createAccountWallets(tx, account.id);
     await recordAudit(tx, ctx, {
       action: 'ACCOUNT_CREATED',
       targetType: 'ACCOUNT',

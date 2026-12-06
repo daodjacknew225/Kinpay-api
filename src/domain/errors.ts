@@ -62,6 +62,16 @@ export const ERROR_MESSAGES = {
   KYC_LEVEL_INVALID: 'Ce niveau ne peut pas être demandé pour ce compte.',
   KYC_DOCUMENTS_MISSING: 'Il manque des documents pour ce dossier.',
   KYC_DOCUMENT_INVALID: 'Document refusé : photo JPEG, PNG ou WebP de 3 Mo au plus.',
+  WALLET_CURRENCY_INVALID:
+    'Cette devise n’a pas de portefeuilles : choisissez une monnaie active (les cryptomonnaies viendront avec leur module).',
+  AMOUNT_PRECISION: 'Trop de décimales pour cette devise.',
+  INSUFFICIENT_FUNDS: 'Solde insuffisant pour cette opération.',
+  AGENT_NOT_ELIGIBLE:
+    'Seul un agent actif, dont l’identité est validée (niveau KYC 2), peut être approvisionné.',
+  TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
+  TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
+  IDEMPOTENCY_CONFLICT:
+    'Cette opération a déjà été enregistrée avec d’autres informations. Rouvrez la fenêtre et recommencez.',
   PAYLOAD_TOO_LARGE: 'Le fichier envoyé est trop volumineux.',
   TOO_MANY_REQUESTS: 'Trop de tentatives. Réessayez dans quelques minutes.',
   INTERNAL_ERROR: 'Une erreur inattendue est survenue. Réessayez plus tard.',

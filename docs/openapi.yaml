@@ -27,6 +27,7 @@ tags:
   - name: Comptes
   - name: Validation KYC
   - name: Puces NFC
+  - name: Transactions
   - name: Paramètres
   - name: Audit
   - name: Public
@@ -1407,6 +1408,193 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NfcTransactionList'
+  /admin/transactions:
+    get:
+      tags:
+        - Transactions
+      summary: Grand livre (D41) — transactions, de la plus récente à la plus ancienne
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - in: query
+          name: type
+          schema:
+            $ref: '#/components/schemas/LedgerTransactionType'
+        - in: query
+          name: currency
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - in: query
+          name: accountId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: q
+          description: Référence (« KP-20261206-000123 » ou son numéro), référence du versement, nom ou téléphone du compte
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: from
+          description: Premier jour (heure de Kinshasa), compris
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          description: Dernier jour (heure de Kinshasa), compris
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerTransactionList'
+  /admin/transactions/ledger-check:
+    get:
+      tags:
+        - Transactions
+      summary: Contrôle d'équilibre — somme des soldes nulle par devise, soldes égaux à la somme des écritures, transactions équilibrées
+      x-permission: TRANSACTIONS:VIEW
+      responses:
+        '200':
+          description: Résultat du contrôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerCheck'
+  /admin/transactions/{id}:
+    get:
+      tags:
+        - Transactions
+      summary: Une transaction et ses écritures
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Transaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerTransactionDetail'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/agent-funding:
+    post:
+      tags:
+        - Transactions
+      summary: Approvisionne un agent actif de niveau KYC 2 (trésorerie → agent) ; référence du versement obligatoire
+      description: >-
+        Idempotent : un nouvel envoi avec la même clé renvoie la transaction déjà enregistrée ;
+        la même clé avec un autre contenu est refusée (IDEMPOTENCY_CONFLICT).
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentFundingInput'
+      responses:
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/adjustments:
+    post:
+      tags:
+        - Transactions
+      summary: Crédit ou débit correctif d'un portefeuille (contrepartie « Ajustements ») ; motif obligatoire
+      description: Idempotent (clé d'opération). Un débit ne peut pas rendre le solde négatif (INSUFFICIENT_FUNDS).
+      x-permission: TRANSACTIONS:APPROVE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustmentInput'
+      responses:
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/{id}/reverse:
+    post:
+      tags:
+        - Transactions
+      summary: Contre-passe une transaction (écritures inverses) ; une seule fois, jamais une contre-passation
+      description: Idempotent (clé d'opération). Refusée si le compte n'a plus le solde nécessaire (INSUFFICIENT_FUNDS).
+      x-permission: TRANSACTIONS:APPROVE
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversalInput'
+      responses:
+        '201':
+          description: Contre-passation enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/wallets:
+    get:
+      tags:
+        - Transactions
+      summary: Soldes d'un compte (une ligne par monnaie active) et ses 10 dernières transactions
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Soldes et transactions récentes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountWallets'
+        '404':
+          $ref: '#/components/responses/Error'
   /admin/audit:
     get:
       tags:
@@ -1691,6 +1879,7 @@ components:
         - SUPPORT
         - SITE_CONTENT
         - NFC
+        - TRANSACTIONS
     PermissionAction:
       type: string
       enum:
@@ -1898,6 +2087,7 @@ components:
         - SETTINGS
         - ROLES
         - NFC
+        - TRANSACTION
     AuditLog:
       type: object
       properties:
@@ -3601,3 +3791,287 @@ components:
               data:
                 type: string
                 description: Image en base64 (sans préfixe data:), 3 Mo au plus
+    LedgerTransactionType:
+      type: string
+      enum: [AGENT_FUNDING, ADJUSTMENT, REVERSAL]
+      description: Approvisionnement d'agent, ajustement, contre-passation (D41)
+    InternalWalletKind:
+      type: string
+      enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS]
+    LedgerAmount:
+      type: string
+      description: Montant positif en chaîne (« 150000 », « 12.50 ») ; espaces et virgule acceptés en entrée ; décimales limitées à celles de la devise
+      example: '150000'
+    IdempotencyKey:
+      type: string
+      pattern: ^[A-Za-z0-9-]{16,64}$
+      description: Clé générée par la console à l'ouverture de la fenêtre (UUID) ; un nouvel envoi avec la même clé ne crée pas de seconde transaction
+    LedgerTransactionRef:
+      type: object
+      nullable: true
+      required: [id, reference]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+    LedgerTransaction:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          type,
+          currency,
+          amount,
+          fee,
+          commission,
+          direction,
+          account,
+          externalRef,
+          reason,
+          createdAt,
+          createdBy,
+          reverses,
+          reversedBy,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          example: KP-20261206-000123
+        type:
+          $ref: '#/components/schemas/LedgerTransactionType'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        commission:
+          $ref: '#/components/schemas/Decimal'
+        direction:
+          type: string
+          nullable: true
+          enum: [CREDIT, DEBIT, null]
+          description: Effet sur le compte concerné
+        account:
+          type: object
+          nullable: true
+          required: [id, displayName, type]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+            type:
+              $ref: '#/components/schemas/AccountType'
+        externalRef:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          nullable: true
+        reverses:
+          $ref: '#/components/schemas/LedgerTransactionRef'
+        reversedBy:
+          $ref: '#/components/schemas/LedgerTransactionRef'
+    LedgerTransactionList:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerTransaction'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+    LedgerEntry:
+      type: object
+      required: [id, wallet, amount, balanceAfter]
+      properties:
+        id:
+          type: string
+          format: uuid
+        wallet:
+          type: object
+          required: [id, label, accountId, internalKind]
+          properties:
+            id:
+              type: string
+              format: uuid
+            label:
+              type: string
+              description: Nom du compte ou du compte interne (« Trésorerie KinPay »…)
+            accountId:
+              type: string
+              format: uuid
+              nullable: true
+            internalKind:
+              allOf:
+                - $ref: '#/components/schemas/InternalWalletKind'
+              nullable: true
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        balanceAfter:
+          $ref: '#/components/schemas/Decimal'
+    LedgerTransactionDetail:
+      allOf:
+        - $ref: '#/components/schemas/LedgerTransaction'
+        - type: object
+          required: [entries]
+          properties:
+            entries:
+              type: array
+              items:
+                $ref: '#/components/schemas/LedgerEntry'
+    Wallet:
+      type: object
+      required: [currency, symbol, decimals, balance, currencyActive]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        symbol:
+          type: string
+        decimals:
+          type: integer
+        balance:
+          $ref: '#/components/schemas/Decimal'
+        currencyActive:
+          type: boolean
+          description: Devise désactivée — solde conservé, plus aucune opération
+    AccountWallets:
+      type: object
+      required: [wallets, recent]
+      properties:
+        wallets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Wallet'
+        recent:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerTransaction'
+    LedgerCheck:
+      type: object
+      required: [ok, checkedAt, currencies, mismatches, unbalancedTransactions]
+      properties:
+        ok:
+          type: boolean
+        checkedAt:
+          type: string
+          format: date-time
+        currencies:
+          type: array
+          items:
+            type: object
+            required: [currency, total, ok]
+            properties:
+              currency:
+                $ref: '#/components/schemas/CurrencyCode'
+              total:
+                $ref: '#/components/schemas/Decimal'
+              ok:
+                type: boolean
+        mismatches:
+          type: array
+          items:
+            type: object
+            required: [walletId, label, currency, balance, entriesTotal]
+            properties:
+              walletId:
+                type: string
+                format: uuid
+              label:
+                type: string
+              currency:
+                $ref: '#/components/schemas/CurrencyCode'
+              balance:
+                $ref: '#/components/schemas/Decimal'
+              entriesTotal:
+                $ref: '#/components/schemas/Decimal'
+        unbalancedTransactions:
+          type: array
+          items:
+            type: object
+            required: [id, reference]
+            properties:
+              id:
+                type: string
+                format: uuid
+              reference:
+                type: string
+    LedgerOperationResult:
+      type: object
+      required: [id, reference]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+    AgentFundingInput:
+      type: object
+      required: [agentId, currency, amount, externalRef, idempotencyKey]
+      properties:
+        agentId:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/LedgerAmount'
+        externalRef:
+          type: string
+          minLength: 3
+          maxLength: 100
+          description: Référence du versement reçu par KinPay (bordereau, virement)
+        reason:
+          type: string
+          maxLength: 500
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    AdjustmentInput:
+      type: object
+      required: [accountId, currency, direction, amount, reason, idempotencyKey]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        direction:
+          type: string
+          enum: [CREDIT, DEBIT]
+        amount:
+          $ref: '#/components/schemas/LedgerAmount'
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    ReversalInput:
+      type: object
+      required: [reason, idempotencyKey]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
