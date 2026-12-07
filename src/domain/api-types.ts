@@ -583,6 +583,8 @@ export interface LedgerTransactionDto {
   channel: LedgerChannel | null;
   /** Agent chez qui le dépôt ou le retrait a eu lieu. */
   agent: { id: string; displayName: string } | null;
+  /** Envoi entre clients (C1) : bénéficiaire (l'expéditeur est le compte concerné). */
+  recipient: { id: string; displayName: string } | null;
   operator: MobileMoneyOperator | null;
   /** Référence du versement, du reçu signé, de l'opérateur… */
   externalRef: string | null;
@@ -709,8 +711,13 @@ export interface SpaceTransactionDto {
   direction: 'CREDIT' | 'DEBIT' | null;
   channel: LedgerChannel | null;
   operator: MobileMoneyOperator | null;
-  /** Autre partie : l'agent pour un client, le client servi pour un agent. */
+  /**
+   * Autre partie : l'agent pour un client, le client servi pour un agent ; pour un envoi, le
+   * bénéficiaire (vu par l'expéditeur) ou l'expéditeur (vu par le bénéficiaire).
+   */
   counterpart: string | null;
+  /** Envoi entre clients : note de l'expéditeur. */
+  note: string | null;
   externalRef: string | null;
   createdAt: string;
   /** Annulée par une contre-passation. */
@@ -726,7 +733,40 @@ export interface SpaceTransactionDetailDto extends SpaceTransactionDto {
 
 export type SpaceTransactionListResponse = Paginated<SpaceTransactionDto>;
 
+/** Entrées et sorties du mois en cours (jour de Kinshasa), par devise. */
+export interface SpaceMonthTotalsDto {
+  currency: string;
+  /** Total crédité sur le portefeuille. */
+  received: string;
+  /** Total débité (frais compris). */
+  sent: string;
+}
+
 export interface SpaceWalletsDto {
   wallets: WalletDto[];
   recent: SpaceTransactionDto[];
+  /** Devises ayant eu un mouvement ce mois-ci (C1). */
+  month: SpaceMonthTotalsDto[];
+}
+
+/** POST /me/transfers/preview : ce que le client confirme avec son code PIN. */
+export interface TransferPreviewDto {
+  recipient: { name: string; phone: string };
+  currency: string;
+  amount: string;
+  fee: string;
+  /** Montant débité : montant + frais. */
+  total: string;
+  /** Destinataire déjà dans le carnet. */
+  saved: boolean;
+}
+
+/** Destinataire enregistré dans le carnet du client (C1). */
+export interface SavedRecipientDto {
+  id: string;
+  name: string;
+  phone: string;
+  nickname: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
 }

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticateAccount } from '../../middlewares/authenticate-account';
+import { authenticateAccount, requireAccountType } from '../../middlewares/authenticate-account';
 import { SPACE_CSRF_COOKIE, csrfGuard } from '../../middlewares/csrf';
 import { authRateLimits } from '../../middlewares/rate-limit';
 import * as space from './space.controller';
@@ -24,6 +24,15 @@ export function spaceRoutes(): Router {
   router.get('/wallets', authenticateAccount, space.wallets);
   router.get('/transactions', authenticateAccount, space.transactions);
   router.get('/transactions/:id', authenticateAccount, space.transaction);
+
+  // Espace client : envois entre clients et carnet de destinataires (C1)
+  const client = [authenticateAccount, requireAccountType('CLIENT')];
+  router.post('/transfers/preview', limit.session, ...client, space.transferPreview);
+  router.post('/transfers', limit.session, ...client, space.transfer);
+  router.get('/recipients', ...client, space.recipients);
+  router.post('/recipients', limit.session, ...client, space.addRecipient);
+  router.put('/recipients/:id', ...client, space.updateRecipient);
+  router.delete('/recipients/:id', ...client, space.removeRecipient);
 
   return router;
 }

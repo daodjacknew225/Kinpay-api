@@ -1,9 +1,13 @@
 import {
   activateSchema,
   changePinSchema,
+  savedRecipientSchema,
+  savedRecipientUpdateSchema,
   signupSchema,
   spaceLoginSchema,
   spaceTransactionsQuerySchema,
+  transferPreviewSchema,
+  transferSchema,
 } from '../../domain';
 import type { SpaceLoginResponse } from '../../domain';
 import type { Account } from '@prisma/client';
@@ -17,6 +21,7 @@ import { SPACE_CSRF_COOKIE } from '../../middlewares/csrf';
 import type { AuthenticatedAccount } from '../../types/express';
 import * as auth from './space-auth.service';
 import * as space from './space.service';
+import * as transfers from './transfers.service';
 import {
   issueAccountSession,
   revokeAccountSession,
@@ -139,4 +144,37 @@ export async function transactions(req: Request, res: Response): Promise<void> {
 
 export async function transaction(req: Request, res: Response): Promise<void> {
   res.json(await space.spaceTransaction(currentAccount(req).id, param(req, 'id')));
+}
+
+// ── Envois entre clients et carnet (C1) ───────────────────────
+
+export async function transferPreview(req: Request, res: Response): Promise<void> {
+  const input = parse(transferPreviewSchema, req.body);
+  res.json(await transfers.previewTransfer(currentAccount(req).id, input));
+}
+
+export async function transfer(req: Request, res: Response): Promise<void> {
+  const input = parse(transferSchema, req.body);
+  res
+    .status(201)
+    .json(await transfers.transfer(currentAccount(req).id, input, requestContext(req)));
+}
+
+export async function recipients(req: Request, res: Response): Promise<void> {
+  res.json(await transfers.listRecipients(currentAccount(req).id));
+}
+
+export async function addRecipient(req: Request, res: Response): Promise<void> {
+  const input = parse(savedRecipientSchema, req.body);
+  res.status(201).json(await transfers.addRecipient(currentAccount(req).id, input));
+}
+
+export async function updateRecipient(req: Request, res: Response): Promise<void> {
+  const input = parse(savedRecipientUpdateSchema, req.body);
+  res.json(await transfers.updateRecipient(currentAccount(req).id, param(req, 'id'), input));
+}
+
+export async function removeRecipient(req: Request, res: Response): Promise<void> {
+  await transfers.removeRecipient(currentAccount(req).id, param(req, 'id'));
+  res.status(204).end();
 }

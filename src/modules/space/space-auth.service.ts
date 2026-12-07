@@ -47,9 +47,13 @@ export function toSpaceMe(a: Account): SpaceMeDto {
 }
 
 const locked = (a: Account, now: Date) => !!a.pinLockedUntil && a.pinLockedUntil > now;
+export const isPinLocked = locked;
 
-/** Essai incorrect : compteur + 1 ; au 5e, blocage de 30 minutes (journalisé). */
-async function recordFailure(a: Account, now: Date, ctx: RequestContext): Promise<void> {
+/**
+ * Essai incorrect : compteur + 1 ; au 5e, blocage de 30 minutes (journalisé). Renvoie vrai si cet
+ * essai bloque le code PIN.
+ */
+async function recordFailure(a: Account, now: Date, ctx: RequestContext): Promise<boolean> {
   // Si un blocage précédent a expiré, le compteur repart de zéro.
   const attempts = (a.pinLockedUntil ? 0 : a.pinFailedCount) + 1;
   const lock = attempts >= MAX_PIN_ATTEMPTS;
@@ -71,7 +75,9 @@ async function recordFailure(a: Account, now: Date, ctx: RequestContext): Promis
       });
     }
   });
+  return lock;
 }
+export const recordPinFailure = recordFailure;
 
 // ── Inscription en ligne ──────────────────────────────────────
 

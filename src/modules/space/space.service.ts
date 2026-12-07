@@ -4,6 +4,7 @@ import type {
   SpaceTransactionDetailDto,
   SpaceTransactionDto,
   SpaceTransactionListResponse,
+  SpaceMonthTotalsDto,
   SpaceTransactionsQuery,
   SpaceWalletsDto,
 } from '../../domain';
@@ -11,6 +12,7 @@ import { AppError } from '../../lib/app-error';
 import { prisma } from '../../lib/prisma';
 import {
   concerning,
+  kinshasaMonthStart,
   listInclude,
   listWhere,
   reference,
@@ -22,15 +24,23 @@ import type { ListRow } from '../transactions/transactions.service';
 const RECENT_IN_SPACE = 5;
 const ZERO = new Prisma.Decimal(0);
 
+/** Autre partie : l'agent pour un client, le client servi pour un agent ; pour un envoi, l'autre client. */
+function counterpart(t: ListRow, accountId: string) {
+  if (t.type === 'TRANSFER' || t.recipientId) {
+    return t.accountId === accountId ? t.recipient : t.account;
+  }
+  return t.accountId === accountId ? t.agent : t.agentId === accountId ? t.account : null;
+}
+
 /**
- * Transaction vue par le titulaire (D43) : sans auteur ni motif interne. Le montant net est la
- * somme de ses propres écritures (un retrait débite montant + frais) ; l'autre partie est l'agent
- * pour un client, le client servi pour un agent.
+ * Transaction vue par le titulaire (D43) : sans auteur ni motif interne (seule la note d'un envoi
+ * entre clients est montrée). Le montant net est la somme de ses propres écritures (un retrait
+ * débite montant + frais).
  */
 function toSpaceDto(t: ListRow, accountId: string): SpaceTransactionDto {
   const own = t.entries.filter((e) => e.wallet.accountId === accountId);
   const net = own.reduce((s, e) => s.plus(e.amount), ZERO);
-  const other = t.accountId === accountId ? t.agent : t.agentId === accountId ? t.account : null;
+  const other = counterpart(t, accountId);
   return {
     id: t.id,
     reference: reference(t),
@@ -43,6 +53,7 @@ function toSpaceDto(t: ListRow, accountId: string): SpaceTransactionDto {
     channel: t.channel,
     operator: t.operator,
     counterpart: other ? accountDisplayName(other) : null,
+    note: t.type === 'TRANSFER' ? t.reason : null,
     externalRef: t.externalRef,
     createdAt: t.createdAt.toISOString(),
     reversed: !!t.reversal,
@@ -50,8 +61,25 @@ function toSpaceDto(t: ListRow, accountId: string): SpaceTransactionDto {
   };
 }
 
+/** Entrées et sorties du mois en cours, par devise (écritures des portefeuilles du titulaire). */
+async function monthTotals(accountId: string): Promise<SpaceMonthTotalsDto[]> {
+  const rows = await prisma().$queryRaw<
+    { devise: string; recu: Prisma.Decimal | null; envoye: Prisma.Decimal | null }[]
+  >`SELECT p.devise,
+           SUM(CASE WHEN e.montant > 0 THEN e.montant ELSE 0 END) AS recu,
+           SUM(CASE WHEN e.montant < 0 THEN -e.montant ELSE 0 END) AS envoye
+    FROM ecritures e JOIN portefeuilles p ON p.id = e.portefeuille_id
+    WHERE p.compte_id = ${accountId} AND e.cree_le >= ${kinshasaMonthStart()}
+    GROUP BY p.devise ORDER BY p.devise`;
+  return rows.map((r) => ({
+    currency: r.devise,
+    received: new Prisma.Decimal(r.recu ?? 0).toFixed(),
+    sent: new Prisma.Decimal(r.envoye ?? 0).toFixed(),
+  }));
+}
+
 export async function spaceWallets(accountId: string): Promise<SpaceWalletsDto> {
-  const [wallets, recent] = await Promise.all([
+  const [wallets, recent, month] = await Promise.all([
     walletDtos(accountId),
     prisma().ledgerTransaction.findMany({
       where: concerning(accountId),
@@ -59,8 +87,9 @@ export async function spaceWallets(accountId: string): Promise<SpaceWalletsDto> 
       orderBy: [{ createdAt: 'desc' }, { number: 'desc' }],
       take: RECENT_IN_SPACE,
     }),
+    monthTotals(accountId),
   ]);
-  return { wallets, recent: recent.map((t) => toSpaceDto(t, accountId)) };
+  return { wallets, recent: recent.map((t) => toSpaceDto(t, accountId)), month };
 }
 
 export async function spaceTransactions(

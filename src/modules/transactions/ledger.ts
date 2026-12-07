@@ -40,6 +40,8 @@ export interface PostInput {
   channel?: LedgerChannel | null;
   agentId?: string | null;
   operator?: MobileMoneyOperator | null;
+  /** Envoi entre clients : bénéficiaire. */
+  recipientId?: string | null;
   externalRef?: string | null;
   reason?: string | null;
   reversesId?: string | null;
@@ -198,6 +200,7 @@ export async function postTransaction(tx: Tx, input: PostInput): Promise<LedgerT
       channel: input.channel ?? null,
       agentId: input.agentId ?? null,
       operator: input.operator ?? null,
+      recipientId: input.recipientId ?? null,
       externalRef: input.externalRef ?? null,
       reason: input.reason ?? null,
       reversesId: input.reversesId ?? null,

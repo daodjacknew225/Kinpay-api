@@ -302,6 +302,7 @@ export const LEDGER_TRANSACTION_TYPES = [
   'AGENT_DEFUNDING',
   'ADJUSTMENT',
   'REVERSAL',
+  'TRANSFER',
 ] as const;
 export type LedgerTransactionType = (typeof LEDGER_TRANSACTION_TYPES)[number];
 export const LEDGER_TRANSACTION_TYPE_LABELS: Record<LedgerTransactionType, string> = {
@@ -311,6 +312,7 @@ export const LEDGER_TRANSACTION_TYPE_LABELS: Record<LedgerTransactionType, strin
   AGENT_DEFUNDING: 'Retrait d’agent',
   ADJUSTMENT: 'Ajustement',
   REVERSAL: 'Contre-passation',
+  TRANSFER: 'Envoi entre clients',
 };
 
 /** Comptes internes de KinPay, un par devise. */

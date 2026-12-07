@@ -1,3 +1,4 @@
+import type { AccountType } from '@prisma/client';
 import type { RequestHandler } from 'express';
 import { AppError } from '../lib/app-error';
 import { prisma } from '../lib/prisma';
@@ -26,3 +27,12 @@ export const authenticateAccount: RequestHandler = async (req, _res, next) => {
   req.account = { id: account.id, type: account.type, sessionFamilyId: payload.familyId };
   next();
 };
+
+/** Réserve une route à un type de titulaire (après authenticateAccount). */
+export function requireAccountType(type: AccountType): RequestHandler {
+  return (req, _res, next) => {
+    if (!req.account) throw AppError.unauthorized();
+    if (req.account.type !== type) throw AppError.forbidden('SPACE_CLIENT_ONLY');
+    next();
+  };
+}

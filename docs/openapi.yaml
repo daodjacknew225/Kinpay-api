@@ -2039,6 +2039,177 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /me/transfers/preview:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — aperçu d'un envoi (destinataire, frais, total) avant le code PIN (C1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferPreviewInput'
+      responses:
+        '200':
+          description: Aperçu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferPreview'
+        '400':
+          description: Envoi à soi-même (TRANSFER_SELF), montant ou devise invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Réservé à l'espace client (SPACE_CLIENT_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Aucun client KinPay actif avec ce numéro (TRANSFER_RECIPIENT_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Solde insuffisant (INSUFFICIENT_FUNDS) ou plafond par envoi (KYC_LIMIT_TRANSACTION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/transfers:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — envoi d'argent à un autre client, confirmé par le code PIN (C1)
+      description: >-
+        Même devise, frais de la grille « Transfert entre clients » payés par l'expéditeur. Un code
+        PIN incorrect compte comme à la connexion (5 essais → 30 minutes de blocage). Un nouvel envoi
+        avec la même clé renvoie la transaction déjà enregistrée.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferInput'
+      responses:
+        '201':
+          description: Reçu de l'envoi, vu par l'expéditeur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceTransactionDetail'
+        '400':
+          description: Code PIN incorrect (TRANSFER_PIN_INVALID) ou bloqué (TRANSFER_PIN_LOCKED), envoi à soi-même
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Réservé à l'espace client (SPACE_CLIENT_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Destinataire introuvable (TRANSFER_RECIPIENT_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            Solde insuffisant, plafonds KYC de l'expéditeur (KYC_LIMIT_TRANSACTION, KYC_LIMIT_DAY), solde
+            maximum du destinataire (TRANSFER_RECIPIENT_LIMIT), clé réutilisée (IDEMPOTENCY_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/recipients:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — carnet de destinataires (derniers utilisés d'abord)
+      responses:
+        '200':
+          description: Destinataires
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SavedRecipient'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — enregistre un destinataire (client KinPay actif)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedRecipientInput'
+      responses:
+        '201':
+          description: Destinataire enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedRecipient'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: Déjà enregistré (RECIPIENT_ALREADY_SAVED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/recipients/{id}:
+    put:
+      tags:
+        - Espaces web
+      summary: Espace client — modifie le surnom d'un destinataire
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nickname:
+                  type: string
+                  nullable: true
+                  maxLength: 60
+      responses:
+        '200':
+          description: Destinataire
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedRecipient'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Espaces web
+      summary: Espace client — retire un destinataire du carnet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Retiré
+        '404':
+          $ref: '#/components/responses/Error'
   /public/currencies/{code}/logo:
     get:
       tags:
@@ -4229,8 +4400,10 @@ components:
                 description: Image en base64 (sans préfixe data:), 3 Mo au plus
     LedgerTransactionType:
       type: string
-      enum: [DEPOSIT, WITHDRAWAL, AGENT_FUNDING, AGENT_DEFUNDING, ADJUSTMENT, REVERSAL]
-      description: Dépôt, retrait (D42), approvisionnement et retrait d'agent, ajustement, contre-passation (D41)
+      enum: [DEPOSIT, WITHDRAWAL, AGENT_FUNDING, AGENT_DEFUNDING, ADJUSTMENT, REVERSAL, TRANSFER]
+      description: >-
+        Dépôt, retrait (D42), approvisionnement et retrait d'agent, ajustement, contre-passation (D41),
+        envoi entre clients (D44)
     LedgerChannel:
       type: string
       enum: [AGENT, MOBILE_MONEY]
@@ -4274,6 +4447,7 @@ components:
           account,
           channel,
           agent,
+          recipient,
           operator,
           externalRef,
           reason,
@@ -4324,6 +4498,17 @@ components:
           type: object
           nullable: true
           description: Agent chez qui le dépôt ou le retrait a eu lieu
+          required: [id, displayName]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+        recipient:
+          type: object
+          nullable: true
+          description: Envoi entre clients — bénéficiaire (l'expéditeur est le compte concerné)
           required: [id, displayName]
           properties:
             id:
@@ -4710,6 +4895,7 @@ components:
           channel,
           operator,
           counterpart,
+          note,
           externalRef,
           createdAt,
           reversed,
@@ -4747,7 +4933,12 @@ components:
         counterpart:
           type: string
           nullable: true
-          description: L'agent pour un client, le client servi pour un agent
+          description: >-
+            L'agent pour un client, le client servi pour un agent ; pour un envoi, l'autre client
+        note:
+          type: string
+          nullable: true
+          description: Envoi entre clients — note de l'expéditeur
         externalRef:
           type: string
           nullable: true
@@ -4787,7 +4978,7 @@ components:
           type: integer
     SpaceWallets:
       type: object
-      required: [wallets, recent]
+      required: [wallets, recent, month]
       properties:
         wallets:
           type: array
@@ -4797,3 +4988,97 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SpaceTransaction'
+        month:
+          type: array
+          description: Entrées et sorties du mois en cours (Kinshasa), par devise ayant bougé
+          items:
+            type: object
+            required: [currency, received, sent]
+            properties:
+              currency:
+                $ref: '#/components/schemas/CurrencyCode'
+              received:
+                $ref: '#/components/schemas/Decimal'
+              sent:
+                $ref: '#/components/schemas/Decimal'
+    TransferPreviewInput:
+      type: object
+      required: [phone, currency, amount]
+      properties:
+        phone:
+          type: string
+          example: '+243812345678'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+    TransferInput:
+      allOf:
+        - $ref: '#/components/schemas/TransferPreviewInput'
+        - type: object
+          required: [pin, idempotencyKey]
+          properties:
+            pin:
+              $ref: '#/components/schemas/Pin'
+            note:
+              type: string
+              maxLength: 140
+            saveRecipient:
+              type: boolean
+              default: false
+            idempotencyKey:
+              $ref: '#/components/schemas/IdempotencyKey'
+    TransferPreview:
+      type: object
+      required: [recipient, currency, amount, fee, total, saved]
+      properties:
+        recipient:
+          type: object
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        total:
+          $ref: '#/components/schemas/Decimal'
+        saved:
+          type: boolean
+          description: Destinataire déjà dans le carnet
+    SavedRecipientInput:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+        nickname:
+          type: string
+          nullable: true
+          maxLength: 60
+    SavedRecipient:
+      type: object
+      required: [id, name, phone, nickname, lastUsedAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+        nickname:
+          type: string
+          nullable: true
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time

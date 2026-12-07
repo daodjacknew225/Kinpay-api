@@ -86,6 +86,16 @@ export const ERROR_MESSAGES = {
   INVALID_CURRENT_PIN: 'Le code PIN actuel est incorrect.',
   ACTIVATION_CODE_ACCOUNT_BLOCKED:
     'Débloquez d’abord ce compte pour remettre un code d’activation à son titulaire.',
+  SPACE_CLIENT_ONLY: 'Cette fonction est réservée à l’espace client.',
+  TRANSFER_PIN_INVALID:
+    'Code PIN incorrect. Après 5 essais incorrects, les envois et la connexion sont bloqués 30 minutes.',
+  TRANSFER_PIN_LOCKED:
+    'Code PIN bloqué 30 minutes après 5 essais incorrects. Réessayez plus tard ou demandez un code d’activation.',
+  TRANSFER_RECIPIENT_NOT_FOUND: 'Aucun client KinPay actif avec ce numéro.',
+  TRANSFER_RECIPIENT_LIMIT:
+    'Le destinataire ne peut pas recevoir ce montant : son solde dépasserait le plafond de son compte.',
+  TRANSFER_SELF: 'Vous ne pouvez pas vous envoyer de l’argent à vous-même.',
+  RECIPIENT_ALREADY_SAVED: 'Ce destinataire est déjà enregistré.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

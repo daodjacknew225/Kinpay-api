@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { Account, FeeOperation, LedgerTransaction } from '@prisma/client';
+import type { ErrorCode } from '../../domain';
 import {
   INTERNAL_WALLET_LABELS,
   LEDGER_CHANNEL_LABELS,
@@ -62,6 +63,7 @@ const refSelect = { id: true, number: true, createdAt: true } as const;
 export const listInclude = {
   account: { select: accountSelect },
   agent: { select: accountSelect },
+  recipient: { select: accountSelect },
   reverses: { select: refSelect },
   reversal: { select: refSelect },
   // Écritures des comptes (client, agent) : leur signe donne le sens (crédit ou débit)
@@ -111,6 +113,9 @@ function toDto(
       : null,
     channel: t.channel,
     agent: t.agent ? { id: t.agent.id, displayName: accountDisplayName(t.agent) } : null,
+    recipient: t.recipient
+      ? { id: t.recipient.id, displayName: accountDisplayName(t.recipient) }
+      : null,
     operator: t.operator,
     externalRef: t.externalRef,
     reason: t.reason,
@@ -126,9 +131,12 @@ async function toDtos(rows: ListRow[], perspective?: string): Promise<LedgerTran
   return rows.map((r) => toDto(r, authors, perspective));
 }
 
-/** Transactions d'un compte : celles qui le concernent, et pour un agent celles qu'il a servies. */
+/**
+ * Transactions d'un compte : celles qui le concernent, pour un agent celles qu'il a servies, pour
+ * un client les envois qu'il a reçus.
+ */
 export const concerning = (accountId: string): Prisma.LedgerTransactionWhereInput => ({
-  OR: [{ accountId }, { agentId: accountId }],
+  OR: [{ accountId }, { agentId: accountId }, { recipientId: accountId }],
 });
 
 /** Jour de Kinshasa (UTC+1, sans heure d'été) → instant de début. */
@@ -164,6 +172,7 @@ export function listWhere(
         { externalRef: { contains } },
         { account: person },
         { agent: person },
+        { recipient: person },
       ],
     });
   }
@@ -333,7 +342,7 @@ const result = (t: LedgerTransaction): LedgerOperationResultDto => ({
  * Exécute une opération une seule fois par clé : un nouvel envoi avec la même clé renvoie la
  * transaction déjà enregistrée, même si les deux envois arrivent en même temps.
  */
-async function once(
+export async function once(
   key: string,
   fingerprint: IdempotencyFingerprint,
   run: (tx: Tx) => Promise<LedgerTransaction>,
@@ -493,6 +502,7 @@ export async function reverse(
         channel: original.channel,
         agentId: original.agentId,
         operator: original.operator,
+        recipientId: original.recipientId,
         externalRef: original.externalRef,
         reason: input.reason,
         reversesId: original.id,
@@ -547,45 +557,64 @@ export async function feeQuote(q: FeeQuoteQuery): Promise<FeeQuoteDto> {
 const kinshasaToday = () =>
   kinshasaDayStart(new Date(Date.now() + 3_600_000).toISOString().slice(0, 10));
 
+/** Début du mois en cours à Kinshasa. */
+export const kinshasaMonthStart = () =>
+  kinshasaDayStart(`${new Date(Date.now() + 3_600_000).toISOString().slice(0, 7)}-01`);
+
+export type BalanceCheck = (balances: ReadonlyMap<string, Prisma.Decimal>) => void;
+
+export interface KycLimitOptions {
+  currency: string;
+  amount: Prisma.Decimal;
+  walletId: string;
+  /**
+   * Opération faite par le compte (dépôt, retrait, envoi) : plafonds par transaction et par jour.
+   * Le total du jour compte ses dépôts, retraits et envois du jour (hors transactions contre-passées).
+   */
+  initiated: boolean;
+  /** Le portefeuille est crédité : solde maximum contrôlé sous verrou (via `check`). */
+  credited: boolean;
+  /** Erreur si le solde maximum serait dépassé (le destinataire d'un envoi a la sienne). */
+  balanceError?: ErrorCode;
+}
+
 /**
  * Plafonds du niveau KYC du compte, quand ils sont renseignés (un plafond vide n'est pas appliqué) :
- * par transaction sur le montant, par jour sur les dépôts et retraits du jour (hors transactions
- * contre-passées), solde maximum après un dépôt (contrôlé sous verrou, via `check`).
+ * par transaction sur le montant, par jour, solde maximum après un crédit.
  */
-async function kycLimits(
+export async function kycLimits(
   tx: Tx,
   account: Account,
-  type: CashType,
-  currency: string,
-  amount: Prisma.Decimal,
-  walletId: string,
-): Promise<((balances: ReadonlyMap<string, Prisma.Decimal>) => void) | undefined> {
+  o: KycLimitOptions,
+): Promise<BalanceCheck | undefined> {
   const limit = await tx.kycLevelLimit.findUnique({
-    where: { level_currency: { level: account.kycLevel, currency } },
+    where: { level_currency: { level: account.kycLevel, currency: o.currency } },
   });
   if (!limit) return undefined;
-  if (limit.perTransaction && amount.greaterThan(limit.perTransaction)) {
+  if (o.initiated && limit.perTransaction && o.amount.greaterThan(limit.perTransaction)) {
     throw AppError.conflict('KYC_LIMIT_TRANSACTION');
   }
-  if (limit.perDay) {
+  if (o.initiated && limit.perDay) {
     const today = await tx.ledgerTransaction.aggregate({
       _sum: { amount: true },
       where: {
         accountId: account.id,
-        currency,
-        type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
+        currency: o.currency,
+        type: { in: ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'] },
         reversal: null,
         createdAt: { gte: kinshasaToday() },
       },
     });
-    if ((today._sum.amount ?? new Prisma.Decimal(0)).plus(amount).greaterThan(limit.perDay)) {
+    if ((today._sum.amount ?? new Prisma.Decimal(0)).plus(o.amount).greaterThan(limit.perDay)) {
       throw AppError.conflict('KYC_LIMIT_DAY');
     }
   }
   const max = limit.maxBalance;
-  if (type !== 'DEPOSIT' || !max) return undefined;
+  if (!o.credited || !max) return undefined;
   return (balances) => {
-    if (balances.get(walletId)!.greaterThan(max)) throw AppError.conflict('KYC_LIMIT_BALANCE');
+    if (balances.get(o.walletId)!.greaterThan(max)) {
+      throw AppError.conflict(o.balanceError ?? 'KYC_LIMIT_BALANCE');
+    }
   };
 }
 
@@ -629,7 +658,13 @@ async function cashOperation(
       const counter = agent
         ? await ensureWallet(tx, { accountId: agent.id }, currency.code)
         : await ensureWallet(tx, { internalKind: 'TREASURY' }, currency.code);
-      const check = await kycLimits(tx, account, type, currency.code, amount, wallet);
+      const check = await kycLimits(tx, account, {
+        currency: currency.code,
+        amount,
+        walletId: wallet,
+        initiated: true,
+        credited: deposit,
+      });
       const legs = deposit
         ? [
             { walletId: counter, amount: amount.negated() },

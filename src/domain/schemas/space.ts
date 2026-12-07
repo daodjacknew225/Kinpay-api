@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { phoneSchema } from './accounts';
 import { emailSchema, personNameSchema } from './common';
 import { ACTIVATION_CODE_LENGTH, PIN_LENGTH, weakPin } from '../pin-policy';
-import { listTransactionsQuerySchema } from './transactions';
+import {
+  currencySchema,
+  idempotencyKeySchema,
+  ledgerAmountSchema,
+  listTransactionsQuerySchema,
+} from './transactions';
 
 export const pinSchema = z
   .string({ error: 'Saisissez votre code PIN.' })
@@ -64,3 +69,43 @@ export const spaceTransactionsQuerySchema = listTransactionsQuerySchema.omit({
   q: true,
 });
 export type SpaceTransactionsQuery = z.infer<typeof spaceTransactionsQuerySchema>;
+
+// ── Envoi d'argent entre clients (C1) ─────────────────────────
+
+/** Note facultative à l'attention du destinataire. */
+const transferNoteSchema = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().max(140, '140 caractères au plus.').optional(),
+);
+
+/** Aperçu avant confirmation : destinataire, frais et total débité. */
+export const transferPreviewSchema = z.object({
+  phone: phoneSchema,
+  currency: currencySchema,
+  amount: ledgerAmountSchema,
+});
+export type TransferPreviewInput = z.infer<typeof transferPreviewSchema>;
+
+/** Envoi confirmé par le code PIN ; la clé d'opération évite un double envoi. */
+export const transferSchema = transferPreviewSchema.extend({
+  pin: pinSchema,
+  note: transferNoteSchema,
+  saveRecipient: z.boolean().optional().default(false),
+  idempotencyKey: idempotencyKeySchema,
+});
+export type TransferInput = z.infer<typeof transferSchema>;
+
+/** Surnom d'un destinataire enregistré (facultatif). */
+const nicknameSchema = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+  z.string().trim().max(60, '60 caractères au plus.').nullable().optional(),
+);
+
+export const savedRecipientSchema = z.object({
+  phone: phoneSchema,
+  nickname: nicknameSchema,
+});
+export type SavedRecipientInput = z.infer<typeof savedRecipientSchema>;
+
+export const savedRecipientUpdateSchema = z.object({ nickname: nicknameSchema });
+export type SavedRecipientUpdateInput = z.infer<typeof savedRecipientUpdateSchema>;

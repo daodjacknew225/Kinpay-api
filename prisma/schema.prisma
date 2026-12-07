@@ -168,6 +168,8 @@ enum LedgerTransactionType {
   WITHDRAWAL
   ADJUSTMENT
   REVERSAL
+  /// Envoi d'argent entre clients depuis l'espace web (C1)
+  TRANSFER
 }
 
 /// Canal d'un dépôt ou d'un retrait (D42)
@@ -342,8 +344,11 @@ model Account {
   wallets           Wallet[]
   transactions      LedgerTransaction[]     @relation("LedgerAccount")
   agentTransactions LedgerTransaction[]     @relation("LedgerAgent")
+  receivedTransfers LedgerTransaction[]     @relation("LedgerRecipient")
   activationCodes   AccountActivationCode[]
   sessions          AccountSession[]
+  savedRecipients   SavedRecipient[]        @relation("RecipientOwner")
+  savedBy           SavedRecipient[]        @relation("RecipientTarget")
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -644,6 +649,8 @@ model LedgerTransaction {
   /// Agent chez qui le dépôt ou le retrait a eu lieu
   agentId        String?               @map("agent_id") @db.Char(36)
   operator       MobileMoneyOperator?  @map("operateur")
+  /// Envoi entre clients (C1) : bénéficiaire ; l'expéditeur est le compte concerné
+  recipientId    String?               @map("destinataire_id") @db.Char(36)
   /// Référence externe : versement, reçu signé, référence de l'opérateur…
   externalRef    String?               @map("reference_externe") @db.VarChar(100)
   reason         String?               @map("motif") @db.Text
@@ -654,15 +661,17 @@ model LedgerTransaction {
   createdById    String?               @map("cree_par_id") @db.Char(36)
   createdAt      DateTime              @default(now()) @map("cree_le")
 
-  account  Account?           @relation("LedgerAccount", fields: [accountId], references: [id], onDelete: Restrict)
-  agent    Account?           @relation("LedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  reverses LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
-  reversal LedgerTransaction? @relation("Reversal")
-  entries  LedgerEntry[]
+  account   Account?           @relation("LedgerAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  agent     Account?           @relation("LedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  recipient Account?           @relation("LedgerRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  reverses  LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal  LedgerTransaction? @relation("Reversal")
+  entries   LedgerEntry[]
 
   @@index([createdAt(sort: Desc)])
   @@index([accountId, createdAt])
   @@index([agentId, createdAt])
+  @@index([recipientId, createdAt])
   @@index([type, createdAt])
   @@map("transactions")
 }
@@ -721,4 +730,22 @@ model AccountSession {
   @@index([accountId])
   @@index([familyId])
   @@map("sessions_comptes")
+}
+
+/// Destinataire enregistré par un client dans son espace (C1) : un autre client KinPay.
+model SavedRecipient {
+  id          String    @id @default(uuid()) @db.Char(36)
+  ownerId     String    @map("compte_id") @db.Char(36)
+  recipientId String    @map("destinataire_id") @db.Char(36)
+  /// Nom choisi par le titulaire (« Maman », « Boutique Lemba »…)
+  nickname    String?   @map("surnom") @db.VarChar(60)
+  lastUsedAt  DateTime? @map("dernier_envoi_le")
+  createdAt   DateTime  @default(now()) @map("cree_le")
+
+  owner     Account @relation("RecipientOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipient Account @relation("RecipientTarget", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, recipientId])
+  @@index([recipientId])
+  @@map("destinataires_enregistres")
 }

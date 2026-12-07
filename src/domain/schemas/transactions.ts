@@ -20,11 +20,11 @@ export const ledgerAmountSchema = z
   );
 
 /** Clé d'idempotence générée par la console à l'ouverture de la fenêtre. */
-const idempotencyKeySchema = z
+export const idempotencyKeySchema = z
   .string({ error: 'Clé d’opération manquante.' })
   .regex(/^[A-Za-z0-9-]{16,64}$/, 'Clé d’opération invalide.');
 
-const currencySchema = z
+export const currencySchema = z
   .string({ error: 'Choisissez la devise.' })
   .trim()
   .toUpperCase()

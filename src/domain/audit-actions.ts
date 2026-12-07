@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = {
   TRANSACTION_AGENT_DEFUNDED: { type: 'TRANSACTION', label: 'Retrait d’agent enregistré' },
   TRANSACTION_ADJUSTED: { type: 'TRANSACTION', label: 'Portefeuille ajusté' },
   TRANSACTION_REVERSED: { type: 'TRANSACTION', label: 'Transaction contre-passée' },
+  TRANSACTION_TRANSFERRED: { type: 'TRANSACTION', label: 'Envoi entre clients' },
 
   // Paramètres (sprint 3)
   CURRENCY_CREATED: { type: 'SETTINGS', label: 'Devise ajoutée' },
