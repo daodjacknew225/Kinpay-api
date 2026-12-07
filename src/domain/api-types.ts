@@ -240,6 +240,8 @@ export interface AccountListItemDto {
   createdAt: string;
   /** Photo (logo pour un marchand, lien signé de 5 min), comme sur la fiche (D33, D40) ; null = initiales. */
   photoUrl: string | null;
+  /** Le titulaire a activé son espace (code PIN choisi) (D43). */
+  activated: boolean;
 }
 
 export interface AccountListResponse extends Paginated<AccountListItemDto> {
@@ -336,8 +338,15 @@ export interface AccountDetailDto {
   openKyc: { id: string; status: 'PENDING' | 'INFO_REQUESTED' } | null;
   /** Le titulaire doit choisir un nouveau code PIN à sa prochaine connexion. */
   pinResetRequired: boolean;
+  /** Espace activé : code PIN choisi (D43). */
+  activated: boolean;
+  activatedAt: string | null;
+  /** Code d'activation remis et pas encore utilisé : date d'expiration, sinon null. */
+  activationCodeExpiresAt: string | null;
+  /** Connexion bloquée après 5 essais incorrects, jusqu'à cette date. */
+  pinLockedUntil: string | null;
   createdAt: string;
-  /** null = compte créé depuis l'application mobile. */
+  /** null = inscription par le titulaire lui-même (en ligne ou application mobile). */
   createdBy: string | null;
   /**
    * Photo (lien signé de 5 min) : téléversée par l'équipe, sinon selfie du dernier dossier KYC validé
@@ -652,4 +661,72 @@ export interface FeeQuoteDto {
 export interface LedgerOperationResultDto {
   id: string;
   reference: string;
+}
+
+// ── Espaces web des titulaires (D43) ─────────────────────────
+
+/** POST /admin/accounts/:id/activation-code — code affiché une seule fois. */
+export interface ActivationCodeDto {
+  /** 8 chiffres */
+  code: string;
+  expiresAt: string;
+}
+
+/** Titulaire connecté à son espace. */
+export interface SpaceMeDto {
+  id: string;
+  type: AccountType;
+  displayName: string;
+  firstName: string | null;
+  lastName: string | null;
+  businessName: string | null;
+  phone: string;
+  email: string | null;
+  kycLevel: KycLevel;
+  createdAt: string;
+  /** Dernière connexion à l’espace (celle-ci comprise). */
+  lastLoginAt: string | null;
+}
+
+export interface SpaceLoginResponse {
+  accessToken: string;
+  /** Durée de validité du jeton d'accès, en secondes. */
+  expiresIn: number;
+  me: SpaceMeDto;
+}
+
+/** Transaction vue par le titulaire : sans auteur, motif interne ni écritures de KinPay. */
+export interface SpaceTransactionDto {
+  id: string;
+  reference: string;
+  type: LedgerTransactionType;
+  currency: string;
+  /** Montant de l'opération. */
+  amount: string;
+  fee: string;
+  /** Effet sur le portefeuille du titulaire : montant crédité ou débité (frais compris). */
+  net: string;
+  direction: 'CREDIT' | 'DEBIT' | null;
+  channel: LedgerChannel | null;
+  operator: MobileMoneyOperator | null;
+  /** Autre partie : l'agent pour un client, le client servi pour un agent. */
+  counterpart: string | null;
+  externalRef: string | null;
+  createdAt: string;
+  /** Annulée par une contre-passation. */
+  reversed: boolean;
+  /** Référence de la transaction annulée (contre-passation). */
+  reverses: string | null;
+}
+
+export interface SpaceTransactionDetailDto extends SpaceTransactionDto {
+  /** Solde du portefeuille juste après la transaction. */
+  balanceAfter: string | null;
+}
+
+export type SpaceTransactionListResponse = Paginated<SpaceTransactionDto>;
+
+export interface SpaceWalletsDto {
+  wallets: WalletDto[];
+  recent: SpaceTransactionDto[];
 }

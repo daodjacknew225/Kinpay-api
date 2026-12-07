@@ -78,6 +78,14 @@ export const ERROR_MESSAGES = {
   KYC_LIMIT_TRANSACTION: 'Montant supérieur au plafond par transaction du niveau KYC du compte.',
   KYC_LIMIT_DAY: 'Plafond journalier du niveau KYC du compte dépassé.',
   KYC_LIMIT_BALANCE: 'Le solde dépasserait le solde maximum du niveau KYC du compte.',
+  SPACE_INVALID_CREDENTIALS:
+    'Numéro ou code PIN incorrect. Après 5 essais incorrects, la connexion est bloquée 30 minutes.',
+  ACTIVATION_CODE_INVALID:
+    'Numéro ou code d’activation incorrect, ou code expiré. Après 5 essais incorrects, la connexion est bloquée 30 minutes.',
+  SPACE_ACCOUNT_BLOCKED: 'Ce compte est bloqué. Contactez le service client de KinPay Cash.',
+  INVALID_CURRENT_PIN: 'Le code PIN actuel est incorrect.',
+  ACTIVATION_CODE_ACCOUNT_BLOCKED:
+    'Débloquez d’abord ce compte pour remettre un code d’activation à son titulaire.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

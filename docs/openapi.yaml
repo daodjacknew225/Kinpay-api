@@ -13,6 +13,9 @@ info:
       et la permission indiquée (`x-permission`).
     - Les routes `/admin/auth/refresh` et `/admin/auth/logout` utilisent le cookie `kp_refresh` et exigent
       l'en-tête `X-CSRF-Token`, égal au cookie `kp_csrf`.
+    - Espaces web des titulaires (D43) : routes `/me/*`, jeton d'accès distinct (audience `kinpay-account`) ;
+      `/me/auth/refresh` et `/me/auth/logout` utilisent le cookie `kp_space` et l'en-tête `X-CSRF-Token`,
+      égal au cookie `kp_space_csrf`.
     - Erreurs : `{ "error": { "code": "…", "message": "…" } }`, messages en français.
 servers:
   - url: http://localhost:8080/api
@@ -32,6 +35,7 @@ tags:
   - name: Audit
   - name: Public
   - name: Documents
+  - name: Espaces web
 security:
   - bearer: []
 paths:
@@ -911,9 +915,36 @@ paths:
               $ref: '#/components/schemas/AccountActionCommentInput'
       responses:
         '204':
-          description: Code PIN réinitialisé
+          description: Code PIN réinitialisé ; les sessions de l'espace web sont fermées (D43)
         '404':
           $ref: '#/components/responses/Error'
+  /admin/accounts/{id}/activation-code:
+    post:
+      tags:
+        - Comptes
+      summary: Code d'activation de l'espace web (D43), remis en main propre après contrôle de la pièce d'identité
+      description: >
+        8 chiffres, usage unique, valable 7 jours ; remplace tout code non utilisé et lève le blocage
+        après 5 essais incorrects. Sert aussi en cas de code PIN oublié. Le code n'est renvoyé qu'une fois
+        (seule son empreinte est conservée).
+      x-permission: ACCOUNTS:EDIT
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '201':
+          description: Code généré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivationCode'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: Compte bloqué (ACTIVATION_CODE_ACCOUNT_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /admin/accounts/{id}/photo:
     put:
       tags:
@@ -1773,6 +1804,241 @@ paths:
             text/csv:
               schema:
                 type: string
+  /me/auth/signup:
+    post:
+      tags:
+        - Espaces web
+      summary: Inscription en ligne d'un client (D43) — compte en attente d'activation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupInput'
+      responses:
+        '204':
+          description: Compte créé ; le titulaire attend son code d'activation
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /me/auth/activate:
+    post:
+      tags:
+        - Espaces web
+      summary: Première connexion ou code PIN oublié — code d'activation + choix du code PIN
+      description: >
+        Le code PIN compte 6 chiffres, ni identiques ni en suite. Les sessions ouvertes avec l'ancien code
+        PIN sont fermées. Pose les cookies `kp_space` (httpOnly, path /api/me/auth) et `kp_space_csrf`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivateInput'
+      responses:
+        '200':
+          description: Espace activé, titulaire connecté
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceLoginResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Numéro ou code incorrect, code expiré (ACTIVATION_CODE_INVALID)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Compte bloqué (SPACE_ACCOUNT_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/auth/login:
+    post:
+      tags:
+        - Espaces web
+      summary: Connexion d'un titulaire (téléphone + code PIN)
+      description: >
+        5 essais incorrects bloquent la connexion 30 minutes. Message identique que le numéro existe ou non ;
+        un compte bloqué ne l'apprend qu'après un code PIN correct.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceLoginInput'
+      responses:
+        '200':
+          description: Connecté
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceLoginResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /me/auth/refresh:
+    post:
+      tags:
+        - Espaces web
+      summary: Nouveau jeton d'accès du titulaire (rotation du jeton de session)
+      security:
+        - spaceRefreshCookie: []
+          csrf: []
+      responses:
+        '200':
+          description: Session prolongée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceLoginResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /me/auth/logout:
+    post:
+      tags:
+        - Espaces web
+      summary: Déconnexion du titulaire
+      security:
+        - spaceRefreshCookie: []
+          csrf: []
+      responses:
+        '204':
+          description: Déconnecté
+        '403':
+          $ref: '#/components/responses/Error'
+  /me:
+    get:
+      tags:
+        - Espaces web
+      summary: Profil du titulaire connecté
+      responses:
+        '200':
+          description: Profil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceMe'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/pin:
+    put:
+      tags:
+        - Espaces web
+      summary: Change le code PIN ; les autres sessions du titulaire sont fermées
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePinInput'
+      responses:
+        '204':
+          description: Code PIN changé
+        '400':
+          description: Code PIN actuel incorrect (INVALID_CURRENT_PIN) ou nouveau code PIN invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/wallets:
+    get:
+      tags:
+        - Espaces web
+      summary: Soldes du titulaire et ses 5 dernières transactions
+      responses:
+        '200':
+          description: Soldes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceWallets'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/transactions:
+    get:
+      tags:
+        - Espaces web
+      summary: Historique du titulaire (pour un agent, aussi les opérations qu'il a servies)
+      parameters:
+        - in: query
+          name: type
+          schema:
+            $ref: '#/components/schemas/LedgerTransactionType'
+        - in: query
+          name: currency
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - in: query
+          name: from
+          description: Premier jour (heure de Kinshasa), compris
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          description: Dernier jour (heure de Kinshasa), compris
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page de transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceTransactionList'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/transactions/{id}:
+    get:
+      tags:
+        - Espaces web
+      summary: Une transaction du titulaire (introuvable si elle ne le concerne pas)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Transaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceTransactionDetail'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /public/currencies/{code}/logo:
     get:
       tags:
@@ -1884,6 +2150,10 @@ components:
       type: apiKey
       in: header
       name: X-CSRF-Token
+    spaceRefreshCookie:
+      type: apiKey
+      in: cookie
+      name: kp_space
   parameters:
     Id:
       in: path
@@ -2852,7 +3122,19 @@ components:
     AccountListItem:
       type: object
       required:
-        [id, type, displayName, email, phone, kycLevel, kycPending, status, createdAt, photoUrl]
+        [
+          id,
+          type,
+          displayName,
+          email,
+          phone,
+          kycLevel,
+          kycPending,
+          status,
+          createdAt,
+          photoUrl,
+          activated,
+        ]
       properties:
         id:
           type: string
@@ -2882,6 +3164,9 @@ components:
           type: string
           nullable: true
           description: Photo (logo pour un marchand, lien signé de 5 min) téléversée, sinon selfie du dossier KYC validé (avec « Validation KYC - voir », jamais pour un marchand) ; null = initiales
+        activated:
+          type: boolean
+          description: Espace web activé (code PIN choisi, D43) ; false = « À activer »
     AccountList:
       type: object
       required: [items, page, pageSize, total, counts]
@@ -3063,6 +3348,10 @@ components:
         - kycPending
         - openKyc
         - pinResetRequired
+        - activated
+        - activatedAt
+        - activationCodeExpiresAt
+        - pinLockedUntil
         - createdAt
         - createdBy
         - photo
@@ -3134,13 +3423,30 @@ components:
               enum: [PENDING, INFO_REQUESTED]
         pinResetRequired:
           type: boolean
+        activated:
+          type: boolean
+          description: Espace web activé (code PIN choisi, D43)
+        activatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        activationCodeExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Code d'activation remis et pas encore utilisé — date d'expiration
+        pinLockedUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: Connexion bloquée après 5 essais incorrects, jusqu'à cette date
         createdAt:
           type: string
           format: date-time
         createdBy:
           type: string
           nullable: true
-          description: null = compte créé depuis l'application mobile
+          description: null = inscription par le titulaire lui-même (espace web D43, application mobile)
         photo:
           type: object
           nullable: true
@@ -4273,3 +4579,221 @@ components:
           maxLength: 500
         idempotencyKey:
           $ref: '#/components/schemas/IdempotencyKey'
+    ActivationCode:
+      type: object
+      required: [code, expiresAt]
+      properties:
+        code:
+          type: string
+          pattern: ^\d{8}$
+          description: Affiché une seule fois
+        expiresAt:
+          type: string
+          format: date-time
+    Pin:
+      type: string
+      pattern: ^\d{6}$
+    SignupInput:
+      type: object
+      required: [firstName, lastName, phone]
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+        lastName:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          description: Numéro congolais (+243…), espaces acceptés
+        email:
+          type: string
+          format: email
+    ActivateInput:
+      type: object
+      required: [phone, code, pin]
+      properties:
+        phone:
+          type: string
+        code:
+          type: string
+          description: 8 chiffres ; espaces et tirets ignorés
+        pin:
+          $ref: '#/components/schemas/Pin'
+    SpaceLoginInput:
+      type: object
+      required: [phone, pin]
+      properties:
+        phone:
+          type: string
+        pin:
+          $ref: '#/components/schemas/Pin'
+    ChangePinInput:
+      type: object
+      required: [currentPin, newPin]
+      properties:
+        currentPin:
+          $ref: '#/components/schemas/Pin'
+        newPin:
+          $ref: '#/components/schemas/Pin'
+    SpaceMe:
+      type: object
+      required:
+        [
+          id,
+          type,
+          displayName,
+          firstName,
+          lastName,
+          businessName,
+          phone,
+          email,
+          kycLevel,
+          createdAt,
+          lastLoginAt,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/AccountType'
+        displayName:
+          type: string
+        firstName:
+          type: string
+          nullable: true
+        lastName:
+          type: string
+          nullable: true
+        businessName:
+          type: string
+          nullable: true
+        phone:
+          type: string
+        email:
+          type: string
+          nullable: true
+        kycLevel:
+          $ref: '#/components/schemas/AccountKycLevel'
+        createdAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+    SpaceLoginResponse:
+      type: object
+      required: [accessToken, expiresIn, me]
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Durée de validité du jeton d'accès, en secondes
+        me:
+          $ref: '#/components/schemas/SpaceMe'
+    SpaceTransaction:
+      type: object
+      description: Transaction vue par le titulaire — sans auteur, motif interne ni écritures de KinPay
+      required:
+        [
+          id,
+          reference,
+          type,
+          currency,
+          amount,
+          fee,
+          net,
+          direction,
+          channel,
+          operator,
+          counterpart,
+          externalRef,
+          createdAt,
+          reversed,
+          reverses,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          example: KP-20261206-000123
+        type:
+          $ref: '#/components/schemas/LedgerTransactionType'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        net:
+          $ref: '#/components/schemas/Decimal'
+        direction:
+          type: string
+          enum: [CREDIT, DEBIT]
+          nullable: true
+        channel:
+          allOf:
+            - $ref: '#/components/schemas/LedgerChannel'
+          nullable: true
+        operator:
+          allOf:
+            - $ref: '#/components/schemas/MobileMoneyOperator'
+          nullable: true
+        counterpart:
+          type: string
+          nullable: true
+          description: L'agent pour un client, le client servi pour un agent
+        externalRef:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        reversed:
+          type: boolean
+          description: Annulée par une contre-passation
+        reverses:
+          type: string
+          nullable: true
+          description: Référence de la transaction annulée (contre-passation)
+    SpaceTransactionDetail:
+      allOf:
+        - $ref: '#/components/schemas/SpaceTransaction'
+        - type: object
+          required: [balanceAfter]
+          properties:
+            balanceAfter:
+              allOf:
+                - $ref: '#/components/schemas/Decimal'
+              nullable: true
+    SpaceTransactionList:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceTransaction'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+    SpaceWallets:
+      type: object
+      required: [wallets, recent]
+      properties:
+        wallets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Wallet'
+        recent:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceTransaction'

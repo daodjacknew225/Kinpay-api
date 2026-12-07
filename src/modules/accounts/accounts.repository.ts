@@ -55,6 +55,7 @@ const listSelect = {
   status: true,
   createdAt: true,
   photoKey: true,
+  pinHash: true,
   kycSubmissions: {
     where: { status: { in: [...OPEN_KYC_STATUSES] } },
     select: { id: true },
@@ -126,6 +127,12 @@ export function findAccountDetail(db: Db, id: string) {
         include: { author: { select: { firstName: true, lastName: true } } },
       },
       nfcChips: { select: { id: true } },
+      activationCodes: {
+        where: { usedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { expiresAt: true },
+      },
     },
   });
 }

@@ -317,12 +317,18 @@ model Account {
   blockedAt        DateTime?     @map("bloque_le")
   /// 0 à 2 (contrainte CHECK en SQL)
   kycLevel         Int           @default(0) @map("niveau_kyc")
-  /// Défini par l'application mobile (phase 2)
+  /// Choisi par le titulaire à l'activation de son espace (D43) ; null = compte pas encore activé
   pinHash          String?       @map("pin_hash") @db.VarChar(255)
   pinResetRequired Boolean       @default(false) @map("reinitialisation_pin_requise")
+  /// Essais de code PIN (ou de code d'activation) incorrects consécutifs (D43)
+  pinFailedCount   Int           @default(0) @map("echecs_pin")
+  /// Connexion bloquée jusqu'à cette date après 5 essais incorrects (D43)
+  pinLockedUntil   DateTime?     @map("pin_bloque_jusqua")
+  /// Première activation de l'espace web (D43)
+  activatedAt      DateTime?     @map("active_le")
   /// Photo téléversée par l'équipe (stockage privé) ; sinon, le selfie du dernier dossier KYC validé (D33)
   photoKey         String?       @map("photo_cle") @db.VarChar(255)
-  /// Null = compte créé depuis l'application mobile
+  /// Null = inscription par le titulaire lui-même (espace web D43, application mobile)
   createdById      String?       @map("cree_par_id") @db.Char(36)
   createdAt        DateTime      @default(now()) @map("cree_le")
   updatedAt        DateTime      @updatedAt @map("modifie_le")
@@ -331,11 +337,13 @@ model Account {
   kycSubmissions    KycSubmission[]
   notes             InternalNote[]
   nfcChips          NfcChip[]
-  nfcPayments       NfcTransaction[]    @relation("NfcPayer")
-  nfcSales          NfcTransaction[]    @relation("NfcMerchant")
+  nfcPayments       NfcTransaction[]        @relation("NfcPayer")
+  nfcSales          NfcTransaction[]        @relation("NfcMerchant")
   wallets           Wallet[]
-  transactions      LedgerTransaction[] @relation("LedgerAccount")
-  agentTransactions LedgerTransaction[] @relation("LedgerAgent")
+  transactions      LedgerTransaction[]     @relation("LedgerAccount")
+  agentTransactions LedgerTransaction[]     @relation("LedgerAgent")
+  activationCodes   AccountActivationCode[]
+  sessions          AccountSession[]
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -674,4 +682,43 @@ model LedgerEntry {
   @@index([walletId, createdAt])
   @@index([transactionId])
   @@map("ecritures")
+}
+
+// ─── Espaces web des titulaires (D43) ─────────────────────────
+
+/// Code d'activation remis en main propre (agent ou administration) : 8 chiffres, usage unique,
+/// valable 7 jours ; seule son empreinte est stockée. Un nouveau code remplace le précédent.
+model AccountActivationCode {
+  id          String    @id @default(uuid()) @db.Char(36)
+  accountId   String    @map("compte_id") @db.Char(36)
+  hash        String    @map("empreinte") @db.VarChar(255)
+  expiresAt   DateTime  @map("expire_le")
+  usedAt      DateTime? @map("utilise_le")
+  createdById String?   @map("cree_par_id") @db.Char(36)
+  createdAt   DateTime  @default(now()) @map("cree_le")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, usedAt])
+  @@map("codes_activation")
+}
+
+/// Session d'un titulaire (jeton de rafraîchissement haché, rotation par famille comme pour les administrateurs)
+model AccountSession {
+  id        String    @id @default(uuid()) @db.Char(36)
+  accountId String    @map("compte_id") @db.Char(36)
+  /// SHA-256 du jeton ; le jeton en clair n'est jamais stocké
+  hash      String    @unique @map("empreinte") @db.Char(64)
+  familyId  String    @map("famille_id") @db.Char(36)
+  expiresAt DateTime  @map("expire_le")
+  revokedAt DateTime? @map("revoque_le")
+  ip        String?   @db.VarChar(45)
+  userAgent String?   @map("navigateur") @db.VarChar(500)
+  createdAt DateTime  @default(now()) @map("cree_le")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([familyId])
+  @@map("sessions_comptes")
 }

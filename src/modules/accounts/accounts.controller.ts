@@ -7,6 +7,7 @@ import {
 } from '../../domain';
 import type { Request, Response } from 'express';
 import { currentAdmin, param, parse, requestContext } from '../../lib/request';
+import { issueActivationCode } from '../space/space-auth.service';
 import * as service from './accounts.service';
 
 export async function list(req: Request, res: Response): Promise<void> {
@@ -85,4 +86,9 @@ export async function addNote(req: Request, res: Response): Promise<void> {
   res
     .status(201)
     .json(await service.addNote(param(req, 'id'), input, currentAdmin(req), requestContext(req)));
+}
+
+/** POST /api/admin/accounts/:id/activation-code — le code n'est montré qu'une fois. */
+export async function activationCode(req: Request, res: Response): Promise<void> {
+  res.status(201).json(await issueActivationCode(param(req, 'id'), requestContext(req)));
 }

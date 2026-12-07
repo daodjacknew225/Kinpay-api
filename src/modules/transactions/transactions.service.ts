@@ -59,7 +59,7 @@ const accountSelect = {
 
 const refSelect = { id: true, number: true, createdAt: true } as const;
 
-const listInclude = {
+export const listInclude = {
   account: { select: accountSelect },
   agent: { select: accountSelect },
   reverses: { select: refSelect },
@@ -71,9 +71,9 @@ const listInclude = {
   },
 } satisfies Prisma.LedgerTransactionInclude;
 
-type ListRow = Prisma.LedgerTransactionGetPayload<{ include: typeof listInclude }>;
+export type ListRow = Prisma.LedgerTransactionGetPayload<{ include: typeof listInclude }>;
 
-const reference = (t: { number: number; createdAt: Date }) =>
+export const reference = (t: { number: number; createdAt: Date }) =>
   transactionReference(t.number, t.createdAt);
 
 async function authorNames(ids: (string | null)[]): Promise<Map<string, string>> {
@@ -127,14 +127,16 @@ async function toDtos(rows: ListRow[], perspective?: string): Promise<LedgerTran
 }
 
 /** Transactions d'un compte : celles qui le concernent, et pour un agent celles qu'il a servies. */
-const concerning = (accountId: string): Prisma.LedgerTransactionWhereInput => ({
+export const concerning = (accountId: string): Prisma.LedgerTransactionWhereInput => ({
   OR: [{ accountId }, { agentId: accountId }],
 });
 
 /** Jour de Kinshasa (UTC+1, sans heure d'été) → instant de début. */
 const kinshasaDayStart = (day: string) => new Date(`${day}T00:00:00+01:00`);
 
-function listWhere(q: ListTransactionsQuery): Prisma.LedgerTransactionWhereInput {
+export function listWhere(
+  q: Omit<ListTransactionsQuery, 'page' | 'pageSize'>,
+): Prisma.LedgerTransactionWhereInput {
   const where: Prisma.LedgerTransactionWhereInput = { type: q.type, currency: q.currency };
   const and: Prisma.LedgerTransactionWhereInput[] = [];
   if (q.accountId) and.push(concerning(q.accountId));
@@ -230,20 +232,10 @@ export async function getTransaction(id: string): Promise<LedgerTransactionDetai
   };
 }
 
-/** Soldes du compte (une ligne par monnaie active, plus toute devise où il garde un solde). */
-export async function accountWallets(accountId: string): Promise<AccountWalletsDto> {
+/** Soldes d'un compte : une ligne par monnaie active, plus toute devise où il garde un solde. */
+export async function walletDtos(accountId: string): Promise<WalletDto[]> {
   const db = prisma();
-  const account = await db.account.findUnique({ where: { id: accountId }, select: { id: true } });
-  if (!account) throw AppError.notFound();
-  const [wallets, recent] = await Promise.all([
-    db.wallet.findMany({ where: { accountId } }),
-    db.ledgerTransaction.findMany({
-      where: concerning(accountId),
-      include: listInclude,
-      orderBy: [{ createdAt: 'desc' }, { number: 'desc' }],
-      take: RECENT_ON_ACCOUNT,
-    }),
-  ]);
+  const wallets = await db.wallet.findMany({ where: { accountId } });
   const byCurrency = new Map(wallets.map((w) => [w.currency, w]));
   const currencies = await db.currency.findMany({
     where: {
@@ -254,16 +246,30 @@ export async function accountWallets(accountId: string): Promise<AccountWalletsD
     },
     orderBy: [{ isDefault: 'desc' }, { code: 'asc' }],
   });
-  return {
-    wallets: currencies.map((c): WalletDto => ({
-      currency: c.code,
-      symbol: c.symbol,
-      decimals: c.decimals,
-      balance: (byCurrency.get(c.code)?.balance ?? new Prisma.Decimal(0)).toFixed(),
-      currencyActive: c.isActive,
-    })),
-    recent: await toDtos(recent, accountId),
-  };
+  return currencies.map((c): WalletDto => ({
+    currency: c.code,
+    symbol: c.symbol,
+    decimals: c.decimals,
+    balance: (byCurrency.get(c.code)?.balance ?? new Prisma.Decimal(0)).toFixed(),
+    currencyActive: c.isActive,
+  }));
+}
+
+/** Soldes du compte et ses dernières transactions (fiche du compte). */
+export async function accountWallets(accountId: string): Promise<AccountWalletsDto> {
+  const db = prisma();
+  const account = await db.account.findUnique({ where: { id: accountId }, select: { id: true } });
+  if (!account) throw AppError.notFound();
+  const [wallets, recent] = await Promise.all([
+    walletDtos(accountId),
+    db.ledgerTransaction.findMany({
+      where: concerning(accountId),
+      include: listInclude,
+      orderBy: [{ createdAt: 'desc' }, { number: 'desc' }],
+      take: RECENT_ON_ACCOUNT,
+    }),
+  ]);
+  return { wallets, recent: await toDtos(recent, accountId) };
 }
 
 /**

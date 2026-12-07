@@ -1,4 +1,4 @@
-import type { PermissionKey } from '../domain';
+import type { AccountType, PermissionKey } from '../domain';
 
 export interface AuthenticatedAdmin {
   id: string;
@@ -15,10 +15,19 @@ export interface AuthenticatedAdmin {
   photoKey: string | null;
 }
 
+/** Titulaire connecté à son espace web (D43). */
+export interface AuthenticatedAccount {
+  id: string;
+  type: AccountType;
+  /** Famille de la session (jeton de rafraîchissement) qui a émis le jeton d'accès. */
+  sessionFamilyId: string;
+}
+
 declare global {
   namespace Express {
     interface Request {
       admin?: AuthenticatedAdmin;
+      account?: AuthenticatedAccount;
     }
   }
 }

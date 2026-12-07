@@ -40,6 +40,7 @@ import type { RequestContext } from '../../lib/request';
 import { deleteFile, saveFile, signedFileUrl } from '../../lib/storage';
 import type { AuthenticatedAdmin } from '../../types/express';
 import { recordAudit } from '../audit/audit.service';
+import { revokeAccountSessions } from '../space/space-token.service';
 import { createAccountWallets } from '../transactions/ledger';
 import * as repo from './accounts.repository';
 import type { AccountFilter, AccountListRow } from './accounts.repository';
@@ -61,6 +62,7 @@ function toListItem(a: AccountListRow, photoUrl: string | null = null): AccountL
     status: a.status,
     createdAt: a.createdAt.toISOString(),
     photoUrl,
+    activated: a.pinHash !== null,
   };
 }
 
@@ -186,6 +188,14 @@ export async function getAccount(id: string, actor: AuthenticatedAdmin): Promise
       return open ? { id: open.id, status: open.status as 'PENDING' | 'INFO_REQUESTED' } : null;
     })(),
     pinResetRequired: a.pinResetRequired,
+    activated: a.pinHash !== null,
+    activatedAt: a.activatedAt?.toISOString() ?? null,
+    activationCodeExpiresAt: (() => {
+      const code = a.activationCodes[0];
+      return code && code.expiresAt > new Date() ? code.expiresAt.toISOString() : null;
+    })(),
+    pinLockedUntil:
+      a.pinLockedUntil && a.pinLockedUntil > new Date() ? a.pinLockedUntil.toISOString() : null,
     createdAt: a.createdAt.toISOString(),
     createdBy: authorName(creator),
     photo: accountPhoto(a.photoKey, approved, canSeeDocuments && a.type !== 'MERCHANT'),
@@ -382,6 +392,7 @@ export async function blockAccount(
       where: { id },
       data: { status: 'BLOCKED', blockReason: input.reason, blockedAt: new Date() },
     });
+    await revokeAccountSessions(tx, id);
     await recordAudit(tx, ctx, {
       action: 'ACCOUNT_BLOCKED',
       targetType: 'ACCOUNT',
@@ -419,8 +430,8 @@ export async function unblockAccount(
 }
 
 /**
- * Le code PIN actuel est effacé : le titulaire en choisit un nouveau à sa prochaine connexion
- * (application mobile, phase 2). Le SMS de prévenance arrivera en phase 2.
+ * Le code PIN actuel est effacé et les sessions de l'espace web sont fermées : le titulaire en
+ * choisit un nouveau avec un code d'activation remis en main propre (D43).
  */
 export async function resetPin(
   id: string,
@@ -429,7 +440,12 @@ export async function resetPin(
 ): Promise<void> {
   await prisma().$transaction(async (tx) => {
     const account = await findOrFail(tx, id);
-    await tx.account.update({ where: { id }, data: { pinHash: null, pinResetRequired: true } });
+    await tx.account.update({
+      where: { id },
+      data: { pinHash: null, pinResetRequired: true, pinFailedCount: 0, pinLockedUntil: null },
+    });
+    // L'espace web se ferme : le titulaire choisira un nouveau code PIN avec un code d'activation (D43)
+    await revokeAccountSessions(tx, id);
     await recordAudit(tx, ctx, {
       action: 'ACCOUNT_PIN_RESET',
       targetType: 'ACCOUNT',

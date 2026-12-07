@@ -19,6 +19,7 @@ import * as nfc from './modules/nfc/nfc.controller';
 import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
 import * as settings from './modules/settings/settings.controller';
+import { spaceRoutes } from './modules/space/space.routes';
 import * as transactions from './modules/transactions/transactions.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
@@ -39,6 +40,9 @@ export function apiRoutes(): Router {
   const photoBody = express.raw({ type: [...ACCOUNT_PHOTO_TYPES], limit: ACCOUNT_PHOTO_MAX_BYTES });
   api.put('/admin/me/photo', authenticate(), photoBody, admins.uploadMyPhoto);
   api.delete('/admin/me/photo', authenticate(), admins.removeMyPhoto);
+
+  // ── Espaces web des titulaires (D43) ────────────────────
+  api.use('/me', spaceRoutes());
 
   // ── Routes protégées ────────────────────────────────────
   const admin = Router();
@@ -126,6 +130,12 @@ export function apiRoutes(): Router {
   admin.post('/accounts/:id/block', requirePermission('ACCOUNTS', 'EDIT'), accounts.block);
   admin.post('/accounts/:id/unblock', requirePermission('ACCOUNTS', 'EDIT'), accounts.unblock);
   admin.post('/accounts/:id/reset-pin', requirePermission('ACCOUNTS', 'EDIT'), accounts.resetPin);
+  // Code d'activation de l'espace web, remis en main propre (D43)
+  admin.post(
+    '/accounts/:id/activation-code',
+    requirePermission('ACCOUNTS', 'EDIT'),
+    accounts.activationCode,
+  );
   // Photo du compte (D33) : l'image est envoyée telle quelle (corps brut), 1 Mo au plus
   admin.put(
     '/accounts/:id/photo',
