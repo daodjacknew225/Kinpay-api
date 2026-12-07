@@ -162,8 +162,12 @@ export function apiRoutes(): Router {
   const tx = (action: 'VIEW' | 'EDIT' | 'APPROVE') => requirePermission('TRANSACTIONS', action);
   admin.get('/transactions', tx('VIEW'), transactions.list);
   admin.get('/transactions/ledger-check', tx('VIEW'), transactions.ledgerCheck);
+  admin.get('/transactions/fee-quote', tx('EDIT'), transactions.feeQuote);
   admin.get('/transactions/:id', tx('VIEW'), transactions.detail);
   admin.post('/transactions/agent-funding', tx('EDIT'), transactions.fundAgent);
+  admin.post('/transactions/agent-defunding', tx('EDIT'), transactions.defundAgent);
+  admin.post('/transactions/deposits', tx('EDIT'), transactions.deposit);
+  admin.post('/transactions/withdrawals', tx('EDIT'), transactions.withdraw);
   admin.post('/transactions/adjustments', tx('APPROVE'), transactions.adjust);
   admin.post('/transactions/:id/reverse', tx('APPROVE'), transactions.reverse);
   admin.get('/accounts/:id/wallets', tx('VIEW'), transactions.accountWallets);

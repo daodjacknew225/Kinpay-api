@@ -1,7 +1,9 @@
 import { Prisma } from '@prisma/client';
-import type { LedgerTransaction } from '@prisma/client';
+import type { Account, FeeOperation, LedgerTransaction } from '@prisma/client';
 import {
   INTERNAL_WALLET_LABELS,
+  LEDGER_CHANNEL_LABELS,
+  MOBILE_MONEY_OPERATOR_LABELS,
   accountDisplayName,
   formatMoney,
   parseTransactionReference,
@@ -11,7 +13,11 @@ import {
 import type {
   AccountWalletsDto,
   AdjustmentInput,
+  AgentDefundingInput,
   AgentFundingInput,
+  DepositInput,
+  FeeQuoteDto,
+  FeeQuoteQuery,
   LedgerCheckDto,
   LedgerEntryDto,
   LedgerOperationResultDto,
@@ -21,6 +27,7 @@ import type {
   ListTransactionsQuery,
   ReversalInput,
   WalletDto,
+  WithdrawalInput,
 } from '../../domain';
 import { AppError } from '../../lib/app-error';
 import { prisma } from '../../lib/prisma';
@@ -32,6 +39,7 @@ import {
   findIdempotent,
   retryOnDeadlock,
   operationCurrency,
+  operationFee,
   postTransaction,
   toAmount,
   uniqueViolation,
@@ -53,9 +61,10 @@ const refSelect = { id: true, number: true, createdAt: true } as const;
 
 const listInclude = {
   account: { select: accountSelect },
+  agent: { select: accountSelect },
   reverses: { select: refSelect },
   reversal: { select: refSelect },
-  // Écriture du compte concerné : son signe donne le sens (crédit ou débit)
+  // Écritures des comptes (client, agent) : leur signe donne le sens (crédit ou débit)
   entries: {
     where: { wallet: { accountId: { not: null } } },
     select: { amount: true, wallet: { select: { accountId: true } } },
@@ -77,8 +86,17 @@ async function authorNames(ids: (string | null)[]): Promise<Map<string, string>>
   return new Map(admins.map((a) => [a.id, shortName(a.firstName, a.lastName)]));
 }
 
-function toDto(t: ListRow, authors: Map<string, string>): LedgerTransactionDto {
-  const own = t.entries.find((e) => e.wallet.accountId === t.accountId);
+/**
+ * `perspective` : compte dont on regarde l'historique. Un dépôt chez un agent crédite le client
+ * mais débite l'agent : le sens affiché est celui du compte regardé.
+ */
+function toDto(
+  t: ListRow,
+  authors: Map<string, string>,
+  perspective?: string,
+): LedgerTransactionDto {
+  const viewed = perspective ?? t.accountId;
+  const own = t.entries.find((e) => e.wallet.accountId === viewed);
   return {
     id: t.id,
     reference: reference(t),
@@ -91,6 +109,9 @@ function toDto(t: ListRow, authors: Map<string, string>): LedgerTransactionDto {
     account: t.account
       ? { id: t.account.id, displayName: accountDisplayName(t.account), type: t.account.type }
       : null,
+    channel: t.channel,
+    agent: t.agent ? { id: t.agent.id, displayName: accountDisplayName(t.agent) } : null,
+    operator: t.operator,
     externalRef: t.externalRef,
     reason: t.reason,
     createdAt: t.createdAt.toISOString(),
@@ -100,20 +121,23 @@ function toDto(t: ListRow, authors: Map<string, string>): LedgerTransactionDto {
   };
 }
 
-async function toDtos(rows: ListRow[]): Promise<LedgerTransactionDto[]> {
+async function toDtos(rows: ListRow[], perspective?: string): Promise<LedgerTransactionDto[]> {
   const authors = await authorNames(rows.map((r) => r.createdById));
-  return rows.map((r) => toDto(r, authors));
+  return rows.map((r) => toDto(r, authors, perspective));
 }
+
+/** Transactions d'un compte : celles qui le concernent, et pour un agent celles qu'il a servies. */
+const concerning = (accountId: string): Prisma.LedgerTransactionWhereInput => ({
+  OR: [{ accountId }, { agentId: accountId }],
+});
 
 /** Jour de Kinshasa (UTC+1, sans heure d'été) → instant de début. */
 const kinshasaDayStart = (day: string) => new Date(`${day}T00:00:00+01:00`);
 
 function listWhere(q: ListTransactionsQuery): Prisma.LedgerTransactionWhereInput {
-  const where: Prisma.LedgerTransactionWhereInput = {
-    type: q.type,
-    currency: q.currency,
-    accountId: q.accountId,
-  };
+  const where: Prisma.LedgerTransactionWhereInput = { type: q.type, currency: q.currency };
+  const and: Prisma.LedgerTransactionWhereInput[] = [];
+  if (q.accountId) and.push(concerning(q.accountId));
   if (q.from || q.to) {
     where.createdAt = {
       gte: q.from ? kinshasaDayStart(q.from) : undefined,
@@ -124,21 +148,24 @@ function listWhere(q: ListTransactionsQuery): Prisma.LedgerTransactionWhereInput
     const number = parseTransactionReference(q.q);
     const contains = q.q;
     const digits = q.q.replace(/\D/g, '');
-    where.OR = [
-      ...(number ? [{ number }] : []),
-      { externalRef: { contains } },
-      {
-        account: {
-          OR: [
-            { firstName: { contains } },
-            { lastName: { contains } },
-            { businessName: { contains } },
-            ...(digits.length >= 3 ? [{ phone: { contains: digits } }] : []),
-          ],
-        },
-      },
-    ];
+    const person: Prisma.AccountWhereInput = {
+      OR: [
+        { firstName: { contains } },
+        { lastName: { contains } },
+        { businessName: { contains } },
+        ...(digits.length >= 3 ? [{ phone: { contains: digits } }] : []),
+      ],
+    };
+    and.push({
+      OR: [
+        ...(number ? [{ number }] : []),
+        { externalRef: { contains } },
+        { account: person },
+        { agent: person },
+      ],
+    });
   }
+  if (and.length) where.AND = and;
   return where;
 }
 
@@ -159,7 +186,12 @@ export async function listTransactions(
     }),
     db.ledgerTransaction.count({ where }),
   ]);
-  return { items: await toDtos(rows), page: q.page, pageSize: q.pageSize, total };
+  return {
+    items: await toDtos(rows, q.accountId),
+    page: q.page,
+    pageSize: q.pageSize,
+    total,
+  };
 }
 
 function walletLabel(w: {
@@ -206,7 +238,7 @@ export async function accountWallets(accountId: string): Promise<AccountWalletsD
   const [wallets, recent] = await Promise.all([
     db.wallet.findMany({ where: { accountId } }),
     db.ledgerTransaction.findMany({
-      where: { accountId },
+      where: concerning(accountId),
       include: listInclude,
       orderBy: [{ createdAt: 'desc' }, { number: 'desc' }],
       take: RECENT_ON_ACCOUNT,
@@ -230,7 +262,7 @@ export async function accountWallets(accountId: string): Promise<AccountWalletsD
       balance: (byCurrency.get(c.code)?.balance ?? new Prisma.Decimal(0)).toFixed(),
       currencyActive: c.isActive,
     })),
-    recent: await toDtos(recent),
+    recent: await toDtos(recent, accountId),
   };
 }
 
@@ -452,6 +484,9 @@ export async function reverse(
         fee: original.fee,
         commission: original.commission,
         accountId: original.accountId,
+        channel: original.channel,
+        agentId: original.agentId,
+        operator: original.operator,
         externalRef: original.externalRef,
         reason: input.reason,
         reversesId: original.id,
@@ -476,6 +511,249 @@ export async function reverse(
         targetLabel: account ? accountDisplayName(account) : reference(original),
         detail: `${reference(t)} annule ${reference(original)} · ${money} · Motif : ${input.reason}`,
         after: { transactionId: t.id, reversesId: original.id },
+      });
+      return t;
+    },
+  );
+}
+
+// ── Dépôts et retraits (D42) ──────────────────────────────────
+
+type CashType = 'DEPOSIT' | 'WITHDRAWAL';
+
+/** Ligne de la grille de frais de chaque dépôt ou retrait. */
+const FEE_OPERATION: Record<CashType, Record<'AGENT' | 'MOBILE_MONEY', FeeOperation>> = {
+  DEPOSIT: { AGENT: 'AGENT_DEPOSIT', MOBILE_MONEY: 'MOBILE_MONEY_DEPOSIT' },
+  WITHDRAWAL: { AGENT: 'AGENT_WITHDRAWAL', MOBILE_MONEY: 'MOBILE_MONEY_WITHDRAWAL' },
+};
+
+/** Frais d'un dépôt ou d'un retrait, affichés avant la confirmation. */
+export async function feeQuote(q: FeeQuoteQuery): Promise<FeeQuoteDto> {
+  const db = prisma();
+  const currency = await operationCurrency(db, q.currency);
+  const amount = toAmount(q.amount, currency.decimals);
+  const fee = await operationFee(db, FEE_OPERATION[q.type][q.channel], currency, amount);
+  const accountAmount = q.type === 'DEPOSIT' ? amount.minus(fee) : amount.plus(fee);
+  return { fee: fee.toFixed(), accountAmount: accountAmount.toFixed() };
+}
+
+/** Début du jour en cours à Kinshasa. */
+const kinshasaToday = () =>
+  kinshasaDayStart(new Date(Date.now() + 3_600_000).toISOString().slice(0, 10));
+
+/**
+ * Plafonds du niveau KYC du compte, quand ils sont renseignés (un plafond vide n'est pas appliqué) :
+ * par transaction sur le montant, par jour sur les dépôts et retraits du jour (hors transactions
+ * contre-passées), solde maximum après un dépôt (contrôlé sous verrou, via `check`).
+ */
+async function kycLimits(
+  tx: Tx,
+  account: Account,
+  type: CashType,
+  currency: string,
+  amount: Prisma.Decimal,
+  walletId: string,
+): Promise<((balances: ReadonlyMap<string, Prisma.Decimal>) => void) | undefined> {
+  const limit = await tx.kycLevelLimit.findUnique({
+    where: { level_currency: { level: account.kycLevel, currency } },
+  });
+  if (!limit) return undefined;
+  if (limit.perTransaction && amount.greaterThan(limit.perTransaction)) {
+    throw AppError.conflict('KYC_LIMIT_TRANSACTION');
+  }
+  if (limit.perDay) {
+    const today = await tx.ledgerTransaction.aggregate({
+      _sum: { amount: true },
+      where: {
+        accountId: account.id,
+        currency,
+        type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
+        reversal: null,
+        createdAt: { gte: kinshasaToday() },
+      },
+    });
+    if ((today._sum.amount ?? new Prisma.Decimal(0)).plus(amount).greaterThan(limit.perDay)) {
+      throw AppError.conflict('KYC_LIMIT_DAY');
+    }
+  }
+  const max = limit.maxBalance;
+  if (type !== 'DEPOSIT' || !max) return undefined;
+  return (balances) => {
+    if (balances.get(walletId)!.greaterThan(max)) throw AppError.conflict('KYC_LIMIT_BALANCE');
+  };
+}
+
+/**
+ * Dépôt ou retrait d'un client ou d'un marchand (D42), frais selon la grille, payés par le client :
+ * - chez un agent : dépôt = l'agent cède sa monnaie électronique (agent − montant) ; retrait =
+ *   l'agent la récupère en remettant le liquide (agent + montant) ;
+ * - mobile money : contrepartie sur la trésorerie KinPay (argent reçu ou envoyé par l'opérateur).
+ * Dépôt : compte + (montant − frais) ; retrait : compte − (montant + frais) ; frais au compte « Frais ».
+ */
+async function cashOperation(
+  type: CashType,
+  input: DepositInput | WithdrawalInput,
+  ctx: RequestContext,
+): Promise<LedgerOperationResultDto> {
+  const currency = await operationCurrency(prisma(), input.currency);
+  const amount = toAmount(input.amount, currency.decimals);
+  const deposit = type === 'DEPOSIT';
+  return once(
+    input.idempotencyKey,
+    { type, accountId: input.accountId, currency: currency.code, amount },
+    async (tx) => {
+      const account = await tx.account.findUnique({ where: { id: input.accountId } });
+      if (!account) throw AppError.notFound();
+      if (account.type === 'AGENT') throw AppError.conflict('AGENT_ACCOUNT_OPERATION');
+      if (account.status !== 'ACTIVE') throw AppError.conflict('ACCOUNT_BLOCKED_OPERATION');
+
+      let agent: Account | null = null;
+      if (input.channel === 'AGENT') {
+        agent = await tx.account.findUnique({ where: { id: input.agentId ?? '' } });
+        if (!agent || agent.type !== 'AGENT' || agent.status !== 'ACTIVE' || agent.kycLevel < 2) {
+          throw AppError.conflict('AGENT_NOT_ELIGIBLE');
+        }
+      }
+      const fee = await operationFee(tx, FEE_OPERATION[type][input.channel], currency, amount);
+      if (deposit && fee.greaterThanOrEqualTo(amount)) {
+        throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
+      }
+
+      const wallet = await ensureWallet(tx, { accountId: account.id }, currency.code);
+      const counter = agent
+        ? await ensureWallet(tx, { accountId: agent.id }, currency.code)
+        : await ensureWallet(tx, { internalKind: 'TREASURY' }, currency.code);
+      const check = await kycLimits(tx, account, type, currency.code, amount, wallet);
+      const legs = deposit
+        ? [
+            { walletId: counter, amount: amount.negated() },
+            { walletId: wallet, amount: amount.minus(fee) },
+          ]
+        : [
+            { walletId: wallet, amount: amount.plus(fee).negated() },
+            { walletId: counter, amount },
+          ];
+      if (!fee.isZero()) {
+        legs.push({
+          walletId: await ensureWallet(tx, { internalKind: 'FEES' }, currency.code),
+          amount: fee,
+        });
+      }
+      const operator = input.channel === 'MOBILE_MONEY' ? (input.operator ?? null) : null;
+      const t = await postTransaction(tx, {
+        type,
+        currency: currency.code,
+        amount,
+        fee,
+        accountId: account.id,
+        channel: input.channel,
+        agentId: agent?.id ?? null,
+        operator,
+        externalRef: input.externalRef ?? null,
+        reason: input.reason ?? null,
+        idempotencyKey: input.idempotencyKey,
+        createdById: ctx.adminId,
+        legs,
+        insufficient: deposit && agent ? { [counter]: 'AGENT_INSUFFICIENT_FUNDS' } : undefined,
+        check,
+      });
+
+      const money = (v: Prisma.Decimal) =>
+        formatMoney(v.toFixed(), currency.code, currency.symbol, currency.decimals);
+      const via = agent
+        ? `Chez l’agent ${accountDisplayName(agent)}`
+        : `${LEDGER_CHANNEL_LABELS.MOBILE_MONEY} ${operator ? MOBILE_MONEY_OPERATOR_LABELS[operator] : ''}`.trim();
+      const detail = [
+        reference(t),
+        money(amount),
+        via,
+        ...(fee.isZero() ? [] : [`Frais : ${money(fee)}`]),
+        ...(input.externalRef ? [`Réf. : ${input.externalRef}`] : []),
+        ...(input.reason ? [input.reason] : []),
+      ].join(' · ');
+      const after = {
+        transactionId: t.id,
+        channel: input.channel,
+        currency: currency.code,
+        amount: amount.toFixed(),
+        fee: fee.toFixed(),
+      };
+      const action = deposit ? 'TRANSACTION_DEPOSITED' : 'TRANSACTION_WITHDRAWN';
+      await recordAudit(tx, ctx, {
+        action,
+        targetType: 'ACCOUNT',
+        targetId: account.id,
+        targetLabel: accountDisplayName(account),
+        detail,
+        after,
+      });
+      if (agent) {
+        await recordAudit(tx, ctx, {
+          action,
+          targetType: 'ACCOUNT',
+          targetId: agent.id,
+          targetLabel: accountDisplayName(agent),
+          detail: `${reference(t)} · ${money(amount)} · ${deposit ? 'Dépôt' : 'Retrait'} de ${accountDisplayName(account)}`,
+          after,
+        });
+      }
+      return t;
+    },
+  );
+}
+
+export const deposit = (input: DepositInput, ctx: RequestContext) =>
+  cashOperation('DEPOSIT', input, ctx);
+
+export const withdraw = (input: WithdrawalInput, ctx: RequestContext) =>
+  cashOperation('WITHDRAWAL', input, ctx);
+
+/**
+ * Retrait d'un agent (D42) : KinPay lui remet du liquide contre sa monnaie électronique (agent −
+ * montant, trésorerie + montant). Possible même si l'agent est bloqué, pour solder son compte.
+ */
+export async function defundAgent(
+  input: AgentDefundingInput,
+  ctx: RequestContext,
+): Promise<LedgerOperationResultDto> {
+  const currency = await operationCurrency(prisma(), input.currency);
+  const amount = toAmount(input.amount, currency.decimals);
+  return once(
+    input.idempotencyKey,
+    { type: 'AGENT_DEFUNDING', accountId: input.agentId, currency: currency.code, amount },
+    async (tx) => {
+      const agent = await tx.account.findUnique({ where: { id: input.agentId } });
+      if (!agent) throw AppError.notFound();
+      if (agent.type !== 'AGENT') throw AppError.conflict('AGENT_REQUIRED');
+      const treasury = await ensureWallet(tx, { internalKind: 'TREASURY' }, currency.code);
+      const wallet = await ensureWallet(tx, { accountId: agent.id }, currency.code);
+      const t = await postTransaction(tx, {
+        type: 'AGENT_DEFUNDING',
+        currency: currency.code,
+        amount,
+        accountId: agent.id,
+        externalRef: input.externalRef,
+        reason: input.reason ?? null,
+        idempotencyKey: input.idempotencyKey,
+        createdById: ctx.adminId,
+        legs: [
+          { walletId: wallet, amount: amount.negated() },
+          { walletId: treasury, amount },
+        ],
+      });
+      const money = formatMoney(
+        amount.toFixed(),
+        currency.code,
+        currency.symbol,
+        currency.decimals,
+      );
+      await recordAudit(tx, ctx, {
+        action: 'TRANSACTION_AGENT_DEFUNDED',
+        targetType: 'ACCOUNT',
+        targetId: agent.id,
+        targetLabel: accountDisplayName(agent),
+        detail: `${reference(t)} · ${money} · Reçu : ${input.externalRef}${input.reason ? ` · ${input.reason}` : ''}`,
+        after: { transactionId: t.id, currency: currency.code, amount: amount.toFixed() },
       });
       return t;
     },

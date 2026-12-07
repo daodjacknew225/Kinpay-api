@@ -342,3 +342,298 @@ describe('Grand livre : lecture, contrôles et droits', () => {
     expect((await reverse(finance.auth, funded.body.id)).status).toBe(201);
   });
 });
+
+// ── Dépôts et retraits (D42) ──────────────────────────────────
+
+function cash(
+  kind: 'deposits' | 'withdrawals',
+  auth: Record<string, string>,
+  body: Record<string, unknown>,
+) {
+  return request(app)
+    .post(`/api/admin/transactions/${kind}`)
+    .set(auth)
+    .send({ currency: 'CDF', idempotencyKey: key(), ...body });
+}
+
+function defund(auth: Record<string, string>, body: Record<string, unknown>) {
+  return request(app)
+    .post('/api/admin/transactions/agent-defunding')
+    .set(auth)
+    .send({ currency: 'CDF', externalRef: 'RECU-001', idempotencyKey: key(), ...body });
+}
+
+/** Nouvelle version de la ligne de frais (la plus récente est en vigueur). */
+async function setFee(
+  operation:
+    'AGENT_DEPOSIT' | 'AGENT_WITHDRAWAL' | 'MOBILE_MONEY_DEPOSIT' | 'MOBILE_MONEY_WITHDRAWAL',
+  tiers: { from: string; type: 'PERCENT' | 'FIXED'; value: string }[],
+) {
+  await db.fee.create({
+    data: {
+      operation,
+      currency: 'CDF',
+      payer: 'CLIENT',
+      updatedAt: new Date(Date.now() + 60_000),
+      tiers: { create: tiers },
+    },
+  });
+}
+
+async function internal(kind: 'TREASURY' | 'FEES'): Promise<string> {
+  const w = await db.wallet.findFirst({ where: { internalKind: kind, currency: 'CDF' } });
+  return w ? w.balance.toFixed() : '0';
+}
+
+describe('Grand livre : dépôts et retraits (D42)', () => {
+  it('dépôt chez un agent : l’agent cède son solde, le client reçoit le montant moins les frais', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const agent = await account();
+    const client = await account('CLIENT', { kycLevel: 0 });
+    await fund(auth, { agentId: agent.id, amount: '10000' });
+    await setFee('AGENT_DEPOSIT', [{ from: '0', type: 'PERCENT', value: '1' }]);
+
+    const res = await cash('deposits', auth, {
+      accountId: client.id,
+      amount: '3000',
+      channel: 'AGENT',
+      agentId: agent.id,
+    });
+    expect(res.status).toBe(201);
+    expect(await balance(client.id)).toBe('2970');
+    expect(await balance(agent.id)).toBe('7000');
+    expect(await internal('FEES')).toBe('30');
+
+    const detail = (
+      await request(app).get(`/api/admin/transactions/${res.body.id}`).set(auth).expect(200)
+    ).body as LedgerTransactionDetailDto;
+    expect(detail).toMatchObject({
+      type: 'DEPOSIT',
+      channel: 'AGENT',
+      operator: null,
+      amount: '3000',
+      fee: '30',
+      direction: 'CREDIT',
+      account: { id: client.id },
+      agent: { id: agent.id, displayName: `Kabila ${agent.lastName}` },
+    });
+
+    // Vu depuis l'agent : le même dépôt est un débit de son solde
+    const ofAgent = (
+      await request(app).get('/api/admin/transactions').query({ accountId: agent.id }).set(auth)
+    ).body as LedgerTransactionListResponse;
+    expect(ofAgent.items.map((t) => [t.type, t.direction])).toEqual([
+      ['DEPOSIT', 'DEBIT'],
+      ['AGENT_FUNDING', 'CREDIT'],
+    ]);
+    const wallets = (
+      await request(app).get(`/api/admin/accounts/${agent.id}/wallets`).set(auth).expect(200)
+    ).body as AccountWalletsDto;
+    expect(wallets.recent).toHaveLength(2);
+    const byAgentName = (
+      await request(app)
+        .get('/api/admin/transactions')
+        .query({ q: agent.lastName!, type: 'DEPOSIT' })
+        .set(auth)
+    ).body as LedgerTransactionListResponse;
+    expect(byAgentName.total).toBe(1);
+
+    expect(await auditCount({ action: 'TRANSACTION_DEPOSITED' })).toBe(2);
+
+    // Contre-passation : l'agent récupère son solde, le canal reste visible
+    const rev = await reverse(auth, res.body.id);
+    expect(rev.status).toBe(201);
+    expect(await balance(agent.id)).toBe('10000');
+    expect(await balance(client.id)).toBe('0');
+    const reversal = (await request(app).get(`/api/admin/transactions/${rev.body.id}`).set(auth))
+      .body as LedgerTransactionDetailDto;
+    expect(reversal).toMatchObject({ channel: 'AGENT', agent: { id: agent.id } });
+    expect((await check(auth)).ok).toBe(true);
+  });
+
+  it('dépôt refusé : agent sans solde ou non éligible, compte agent ou bloqué, champs manquants', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const agent = await account();
+    const client = await account('CLIENT', { kycLevel: 0 });
+    const body = { accountId: client.id, amount: '100', channel: 'AGENT', agentId: agent.id };
+
+    expect((await cash('deposits', auth, body)).body.error.code).toBe('AGENT_INSUFFICIENT_FUNDS');
+    const kyc1 = await account('AGENT', { kycLevel: 1 });
+    expect((await cash('deposits', auth, { ...body, agentId: kyc1.id })).body.error.code).toBe(
+      'AGENT_NOT_ELIGIBLE',
+    );
+    expect((await cash('deposits', auth, { ...body, agentId: client.id })).body.error.code).toBe(
+      'AGENT_NOT_ELIGIBLE',
+    );
+    expect((await cash('deposits', auth, { ...body, accountId: agent.id })).body.error.code).toBe(
+      'AGENT_ACCOUNT_OPERATION',
+    );
+    const blocked = await account('CLIENT', { status: 'BLOCKED' });
+    expect((await cash('deposits', auth, { ...body, accountId: blocked.id })).body.error.code).toBe(
+      'ACCOUNT_BLOCKED_OPERATION',
+    );
+
+    const noAgent = await cash('deposits', auth, { ...body, agentId: undefined });
+    expect(noAgent.body.error.fields.agentId).toBeDefined();
+    const mm = { accountId: client.id, amount: '100', channel: 'MOBILE_MONEY' };
+    const noOperator = await cash('deposits', auth, { ...mm, externalRef: 'MP123' });
+    expect(noOperator.body.error.fields.operator).toBeDefined();
+    const noRef = await cash('deposits', auth, { ...mm, operator: 'MPESA' });
+    expect(noRef.body.error.fields.externalRef).toBeDefined();
+    expect(await db.ledgerTransaction.count()).toBe(0);
+  });
+
+  it('mobile money : dépôt et retrait sur la trésorerie, frais du retrait en plus', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const client = await account('MERCHANT', { kycLevel: 1 });
+    const mm = { accountId: client.id, channel: 'MOBILE_MONEY', operator: 'MPESA' };
+    const dep = await cash('deposits', auth, { ...mm, amount: '5000', externalRef: 'MP-A1' });
+    expect(dep.status).toBe(201);
+    expect(await balance(client.id)).toBe('5000');
+    expect(await internal('TREASURY')).toBe('-5000');
+
+    await setFee('MOBILE_MONEY_WITHDRAWAL', [{ from: '0', type: 'FIXED', value: '100' }]);
+    const wd = await cash('withdrawals', auth, {
+      ...mm,
+      operator: 'ORANGE_MONEY',
+      amount: '2000',
+      externalRef: 'OM-B2',
+    });
+    expect(wd.status).toBe(201);
+    expect(await balance(client.id)).toBe('2900');
+    expect(await internal('TREASURY')).toBe('-3000');
+    expect(await internal('FEES')).toBe('100');
+    const detail = (await request(app).get(`/api/admin/transactions/${wd.body.id}`).set(auth))
+      .body as LedgerTransactionDetailDto;
+    expect(detail).toMatchObject({
+      type: 'WITHDRAWAL',
+      channel: 'MOBILE_MONEY',
+      operator: 'ORANGE_MONEY',
+      fee: '100',
+      direction: 'DEBIT',
+      agent: null,
+    });
+
+    const over = await cash('withdrawals', auth, { ...mm, amount: '2801', externalRef: 'MP-C3' });
+    expect(over.body.error.code).toBe('INSUFFICIENT_FUNDS');
+    expect(await auditCount({ action: 'TRANSACTION_WITHDRAWN' })).toBe(1);
+    expect((await check(auth)).ok).toBe(true);
+  });
+
+  it('retrait chez un agent : reçu obligatoire, l’agent récupère la monnaie électronique', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const agent = await account();
+    const client = await account('CLIENT', { kycLevel: 0 });
+    await cash('deposits', auth, {
+      accountId: client.id,
+      amount: '5000',
+      channel: 'MOBILE_MONEY',
+      operator: 'AIRTEL_MONEY',
+      externalRef: 'AM-1',
+    });
+    const body = { accountId: client.id, amount: '1000', channel: 'AGENT', agentId: agent.id };
+    const noRef = await cash('withdrawals', auth, body);
+    expect(noRef.body.error.fields.externalRef).toBeDefined();
+    const res = await cash('withdrawals', auth, { ...body, externalRef: 'RECU-42' });
+    expect(res.status).toBe(201);
+    expect(await balance(client.id)).toBe('4000');
+    expect(await balance(agent.id)).toBe('1000');
+    expect((await check(auth)).ok).toBe(true);
+  });
+
+  it('frais : plage applicable, devis avant confirmation, frais supérieurs au dépôt refusés', async () => {
+    const { auth } = await loginAs('Opérations');
+    await setFee('MOBILE_MONEY_DEPOSIT', [
+      { from: '0', type: 'FIXED', value: '500' },
+      { from: '10000', type: 'PERCENT', value: '1' },
+    ]);
+    const quote = async (amount: string, type = 'DEPOSIT') =>
+      (
+        await request(app)
+          .get('/api/admin/transactions/fee-quote')
+          .query({ type, channel: 'MOBILE_MONEY', currency: 'CDF', amount })
+          .set(auth)
+          .expect(200)
+      ).body;
+    expect(await quote('20000')).toEqual({ fee: '200', accountAmount: '19800' });
+    expect(await quote('9999')).toEqual({ fee: '500', accountAmount: '9499' });
+    expect(await quote('1000', 'WITHDRAWAL')).toEqual({ fee: '0', accountAmount: '1000' });
+
+    const client = await account('CLIENT', { kycLevel: 0 });
+    const res = await cash('deposits', auth, {
+      accountId: client.id,
+      amount: '500',
+      channel: 'MOBILE_MONEY',
+      operator: 'MPESA',
+      externalRef: 'MP-9',
+    });
+    expect(res.body.error.code).toBe('FEE_EXCEEDS_AMOUNT');
+  });
+
+  it('plafonds KYC renseignés : par transaction, solde maximum, par jour (hors contre-passations)', async () => {
+    const { auth } = await loginAs('Super Admin');
+    const client = await account('CLIENT', { kycLevel: 0 });
+    await db.kycLevelLimit.update({
+      where: { level_currency: { level: 0, currency: 'CDF' } },
+      data: { perTransaction: '1000', perDay: '1500', maxBalance: '1200' },
+    });
+    const mm = (amount: string) => ({
+      accountId: client.id,
+      amount,
+      channel: 'MOBILE_MONEY',
+      operator: 'MPESA',
+      externalRef: `MP-${amount}`,
+    });
+    expect((await cash('deposits', auth, mm('1001'))).body.error.code).toBe(
+      'KYC_LIMIT_TRANSACTION',
+    );
+    expect((await cash('deposits', auth, mm('1000'))).status).toBe(201);
+    expect((await cash('deposits', auth, mm('300'))).body.error.code).toBe('KYC_LIMIT_BALANCE');
+    const wd = await cash('withdrawals', auth, mm('400'));
+    expect(wd.status).toBe(201);
+    expect((await cash('deposits', auth, mm('200'))).body.error.code).toBe('KYC_LIMIT_DAY');
+    await reverse(auth, wd.body.id);
+    expect((await cash('deposits', auth, mm('200'))).status).toBe(201);
+    expect(await balance(client.id)).toBe('1200');
+  });
+
+  it('retrait d’agent : KinPay lui remet du liquide, son solde baisse', async () => {
+    const { auth } = await loginAs('Opérations');
+    const agent = await account();
+    await fund(auth, { agentId: agent.id, amount: '1000' });
+    const res = await defund(auth, { agentId: agent.id, amount: '400' });
+    expect(res.status).toBe(201);
+    expect(await balance(agent.id)).toBe('600');
+    expect(await internal('TREASURY')).toBe('-600');
+    expect((await defund(auth, { agentId: agent.id, amount: '700' })).body.error.code).toBe(
+      'INSUFFICIENT_FUNDS',
+    );
+    const client = await account('CLIENT');
+    expect((await defund(auth, { agentId: client.id, amount: '1' })).body.error.code).toBe(
+      'AGENT_REQUIRED',
+    );
+    expect((await defund(auth, { agentId: agent.id, amount: '1', externalRef: '' })).status).toBe(
+      400,
+    );
+    expect(await auditCount({ action: 'TRANSACTION_AGENT_DEFUNDED' })).toBe(1);
+  });
+
+  it('droits : Opérations enregistre dépôts et retraits, Support et Finance non', async () => {
+    const client = await account('CLIENT', { kycLevel: 0 });
+    const body = {
+      accountId: client.id,
+      amount: '100',
+      channel: 'MOBILE_MONEY',
+      operator: 'MPESA',
+      externalRef: 'MP-1',
+    };
+    for (const role of ['Support', 'Finance']) {
+      const { auth } = await loginAs(role);
+      expect((await cash('deposits', auth, body)).status).toBe(403);
+      expect((await cash('withdrawals', auth, body)).status).toBe(403);
+    }
+    const ops = await loginAs('Opérations');
+    expect((await cash('deposits', ops.auth, body)).status).toBe(201);
+    expect((await cash('withdrawals', ops.auth, body)).status).toBe(201);
+  });
+});

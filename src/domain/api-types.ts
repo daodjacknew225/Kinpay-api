@@ -19,7 +19,9 @@ import type {
   KycProfile,
   KycReason,
   KycStatus,
+  LedgerChannel,
   LedgerTransactionType,
+  MobileMoneyOperator,
   NfcChipStatus,
   NfcTransactionStatus,
   RateSource,
@@ -568,7 +570,12 @@ export interface LedgerTransactionDto {
   /** Effet sur le compte concerné : crédit ou débit ; null si aucun compte n'est concerné. */
   direction: 'CREDIT' | 'DEBIT' | null;
   account: { id: string; displayName: string; type: AccountType } | null;
-  /** Référence du versement, du reçu… */
+  /** Dépôt ou retrait : chez un agent ou par mobile money (D42). */
+  channel: LedgerChannel | null;
+  /** Agent chez qui le dépôt ou le retrait a eu lieu. */
+  agent: { id: string; displayName: string } | null;
+  operator: MobileMoneyOperator | null;
+  /** Référence du versement, du reçu signé, de l'opérateur… */
   externalRef: string | null;
   reason: string | null;
   createdAt: string;
@@ -632,6 +639,13 @@ export interface LedgerCheckDto {
   }[];
   /** Transactions dont les écritures ne s'annulent pas. */
   unbalancedTransactions: { id: string; reference: string }[];
+}
+
+/** GET /admin/transactions/fee-quote — frais d'un dépôt ou d'un retrait avant confirmation. */
+export interface FeeQuoteDto {
+  fee: string;
+  /** Dépôt : montant crédité au compte (montant − frais) ; retrait : montant débité (montant + frais). */
+  accountAmount: string;
 }
 
 /** Réponse d'une opération : la transaction créée (ou déjà créée avec la même clé). */

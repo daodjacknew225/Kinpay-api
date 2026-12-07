@@ -28,7 +28,7 @@ describe('Lecture des paramètres', () => {
       expect.objectContaining({ code: 'USD', isDefault: false, isActive: true }),
     ]);
     expect(res.body.exchangeRate).toEqual({ current: null, history: [] });
-    expect(res.body.fees).toHaveLength(18); // 9 opérations × 2 devises
+    expect(res.body.fees).toHaveLength(20); // 10 opérations × 2 devises
     expect(res.body.fees[0]).toMatchObject({
       operation: 'P2P_TRANSFER',
       currency: 'CDF',
@@ -117,7 +117,7 @@ describe('Taux de change', () => {
     expect(eur.status).toBe(200);
     expect(eur.body.isReference).toBe(false);
     expect(eur.body.rate.current).toMatchObject({ base: 'EUR', quote: 'CDF', buy: '3100' });
-    expect(eur.body.fees).toHaveLength(9);
+    expect(eur.body.fees).toHaveLength(10);
     expect(eur.body.limits).toHaveLength(3);
 
     const cdf = await request(app)
@@ -358,7 +358,7 @@ describe('Devises', () => {
       isActive: true,
     });
     const eurFees = settings.body.fees.filter((f: { currency: string }) => f.currency === 'EUR');
-    expect(eurFees).toHaveLength(9);
+    expect(eurFees).toHaveLength(10);
     expect(eurFees[0]).toMatchObject({ operation: 'P2P_TRANSFER', tiers: [], payer: 'SENDER' });
     expect(
       settings.body.limits.filter((l: { currency: string }) => l.currency === 'EUR'),

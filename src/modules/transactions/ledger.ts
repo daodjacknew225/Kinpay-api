@@ -8,7 +8,15 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import type { InternalWalletKind, LedgerTransaction, LedgerTransactionType } from '@prisma/client';
+import type {
+  FeeOperation,
+  InternalWalletKind,
+  LedgerChannel,
+  LedgerTransaction,
+  LedgerTransactionType,
+  MobileMoneyOperator,
+} from '@prisma/client';
+import type { ErrorCode } from '../../domain';
 import { AppError } from '../../lib/app-error';
 import type { Tx } from '../../lib/prisma';
 
@@ -29,12 +37,19 @@ export interface PostInput {
   fee?: Prisma.Decimal;
   commission?: Prisma.Decimal;
   accountId: string | null;
+  channel?: LedgerChannel | null;
+  agentId?: string | null;
+  operator?: MobileMoneyOperator | null;
   externalRef?: string | null;
   reason?: string | null;
   reversesId?: string | null;
   idempotencyKey: string;
   createdById: string | null;
   legs: Leg[];
+  /** Erreur propre à un portefeuille dont le solde deviendrait négatif (ex. : solde de l'agent). */
+  insufficient?: Record<string, ErrorCode>;
+  /** Contrôle des soldes après opération, sous verrou (ex. : solde maximum du niveau KYC). */
+  check?: (balances: ReadonlyMap<string, Prisma.Decimal>) => void;
 }
 
 /** Devise utilisable pour une nouvelle opération : monnaie (pas crypto) active. */
@@ -114,6 +129,31 @@ export async function findIdempotent(
   return existing;
 }
 
+/**
+ * Frais d'une opération selon la grille en vigueur (D29) : dernière version de la ligne
+ * (opération, devise), plage au plus grand « à partir de » inférieur ou égal au montant.
+ * Pourcentage arrondi aux décimales de la devise ; aucune plage = pas de frais.
+ */
+export async function operationFee(
+  tx: Tx,
+  operation: FeeOperation,
+  currency: { code: string; decimals: number },
+  amount: Prisma.Decimal,
+): Promise<Prisma.Decimal> {
+  const fee = await tx.fee.findFirst({
+    where: { operation, currency: currency.code },
+    orderBy: { updatedAt: 'desc' },
+    include: { tiers: { where: { from: { lte: amount } }, orderBy: { from: 'desc' }, take: 1 } },
+  });
+  const tier = fee?.tiers[0];
+  if (!tier) return ZERO;
+  const value =
+    tier.type === 'PERCENT'
+      ? amount.times(tier.value).dividedBy(100).toDecimalPlaces(currency.decimals)
+      : tier.value.toDecimalPlaces(currency.decimals);
+  return value;
+}
+
 /** Enregistre une transaction équilibrée et met à jour les soldes. */
 export async function postTransaction(tx: Tx, input: PostInput): Promise<LedgerTransaction> {
   if (input.legs.length < 2) throw new Error('Une transaction compte au moins deux écritures.');
@@ -142,9 +182,10 @@ export async function postTransaction(tx: Tx, input: PostInput): Promise<LedgerT
   }
   for (const w of locked) {
     if (w.compte_id && balances.get(w.id)!.isNegative()) {
-      throw AppError.conflict('INSUFFICIENT_FUNDS');
+      throw AppError.conflict(input.insufficient?.[w.id] ?? 'INSUFFICIENT_FUNDS');
     }
   }
+  input.check?.(balances);
 
   const created = await tx.ledgerTransaction.create({
     data: {
@@ -154,6 +195,9 @@ export async function postTransaction(tx: Tx, input: PostInput): Promise<LedgerT
       fee: input.fee ?? ZERO,
       commission: input.commission ?? ZERO,
       accountId: input.accountId,
+      channel: input.channel ?? null,
+      agentId: input.agentId ?? null,
+      operator: input.operator ?? null,
       externalRef: input.externalRef ?? null,
       reason: input.reason ?? null,
       reversesId: input.reversesId ?? null,

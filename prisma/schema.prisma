@@ -106,6 +106,7 @@ enum FeeOperation {
   MERCHANT_PAYMENT
   MOBILE_MONEY_DEPOSIT
   MOBILE_MONEY_WITHDRAWAL
+  AGENT_DEPOSIT
   AGENT_WITHDRAWAL
   CURRENCY_EXCHANGE
   BILL_PAYMENT
@@ -162,8 +163,25 @@ enum InternalWalletKind {
 /// Type d'une transaction du grand livre (D41) ; d'autres types viendront aux sprints 5 et 6
 enum LedgerTransactionType {
   AGENT_FUNDING
+  AGENT_DEFUNDING
+  DEPOSIT
+  WITHDRAWAL
   ADJUSTMENT
   REVERSAL
+}
+
+/// Canal d'un dépôt ou d'un retrait (D42)
+enum LedgerChannel {
+  AGENT
+  MOBILE_MONEY
+}
+
+/// Opérateur mobile money (D42) ; saisie manuelle de la référence en attendant une connexion
+enum MobileMoneyOperator {
+  MPESA
+  ORANGE_MONEY
+  AIRTEL_MONEY
+  AFRICELL_MONEY
 }
 
 enum AdminTokenType {
@@ -310,13 +328,14 @@ model Account {
   updatedAt        DateTime      @updatedAt @map("modifie_le")
   lastLoginAt      DateTime?     @map("derniere_connexion_le")
 
-  kycSubmissions KycSubmission[]
-  notes          InternalNote[]
-  nfcChips       NfcChip[]
-  nfcPayments    NfcTransaction[]    @relation("NfcPayer")
-  nfcSales       NfcTransaction[]    @relation("NfcMerchant")
-  wallets        Wallet[]
-  transactions   LedgerTransaction[]
+  kycSubmissions    KycSubmission[]
+  notes             InternalNote[]
+  nfcChips          NfcChip[]
+  nfcPayments       NfcTransaction[]    @relation("NfcPayer")
+  nfcSales          NfcTransaction[]    @relation("NfcMerchant")
+  wallets           Wallet[]
+  transactions      LedgerTransaction[] @relation("LedgerAccount")
+  agentTransactions LedgerTransaction[] @relation("LedgerAgent")
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -612,7 +631,12 @@ model LedgerTransaction {
   commission     Decimal               @default(0) @db.Decimal(28, 8)
   /// Compte concerné (agent approvisionné, compte ajusté…)
   accountId      String?               @map("compte_id") @db.Char(36)
-  /// Référence externe : versement, reçu…
+  /// Dépôt ou retrait : chez un agent ou par mobile money (D42)
+  channel        LedgerChannel?        @map("canal")
+  /// Agent chez qui le dépôt ou le retrait a eu lieu
+  agentId        String?               @map("agent_id") @db.Char(36)
+  operator       MobileMoneyOperator?  @map("operateur")
+  /// Référence externe : versement, reçu signé, référence de l'opérateur…
   externalRef    String?               @map("reference_externe") @db.VarChar(100)
   reason         String?               @map("motif") @db.Text
   /// Contre-passation : transaction annulée (une seule contre-passation par transaction)
@@ -622,13 +646,15 @@ model LedgerTransaction {
   createdById    String?               @map("cree_par_id") @db.Char(36)
   createdAt      DateTime              @default(now()) @map("cree_le")
 
-  account  Account?           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account  Account?           @relation("LedgerAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  agent    Account?           @relation("LedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
   reverses LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
   reversal LedgerTransaction? @relation("Reversal")
   entries  LedgerEntry[]
 
   @@index([createdAt(sort: Desc)])
   @@index([accountId, createdAt])
+  @@index([agentId, createdAt])
   @@index([type, createdAt])
   @@map("transactions")
 }

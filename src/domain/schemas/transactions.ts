@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { ADJUSTMENT_DIRECTIONS, LEDGER_TRANSACTION_TYPES } from '../enums';
+import {
+  ADJUSTMENT_DIRECTIONS,
+  LEDGER_CHANNELS,
+  LEDGER_TRANSACTION_TYPES,
+  MOBILE_MONEY_OPERATORS,
+} from '../enums';
 import { pageSchema, pageSizeSchema, uuidSchema } from './common';
 
 /** Montant positif en texte (jamais en nombre à virgule flottante) : « 1500 », « 12.50 ». */
@@ -38,20 +43,84 @@ const optionalText = (max: number) =>
     z.string().trim().max(max, `${max} caractères au plus.`).optional(),
   );
 
+/** Référence obligatoire (versement, reçu…), 3 à 100 caractères. */
+const referenceSchema = (what: string) =>
+  z
+    .string({ error: `Indiquez ${what}.` })
+    .trim()
+    .min(3, `Indiquez ${what} (3 caractères au moins).`)
+    .max(100, '100 caractères au plus.');
+
 /** Approvisionnement d'un agent : KinPay a reçu l'argent, l'agent reçoit la monnaie électronique. */
 export const agentFundingSchema = z.object({
   agentId: uuidSchema,
   currency: currencySchema,
   amount: ledgerAmountSchema,
-  externalRef: z
-    .string({ error: 'Indiquez la référence du versement.' })
-    .trim()
-    .min(3, 'Indiquez la référence du versement (3 caractères au moins).')
-    .max(100, '100 caractères au plus.'),
+  externalRef: referenceSchema('la référence du versement'),
   reason: optionalText(500),
   idempotencyKey: idempotencyKeySchema,
 });
 export type AgentFundingInput = z.infer<typeof agentFundingSchema>;
+
+/** Retrait d'un agent (D42) : KinPay lui remet du liquide, son solde électronique baisse. */
+export const agentDefundingSchema = agentFundingSchema.extend({
+  externalRef: referenceSchema('la référence du reçu de remise'),
+});
+export type AgentDefundingInput = z.infer<typeof agentDefundingSchema>;
+
+/**
+ * Dépôt ou retrait d'un client ou d'un marchand (D42) : chez un agent (agent obligatoire ; reçu
+ * signé obligatoire pour un retrait) ou par mobile money (opérateur et référence obligatoires).
+ */
+const cashOperationSchema = (withdrawal: boolean) =>
+  z
+    .object({
+      accountId: uuidSchema,
+      currency: currencySchema,
+      amount: ledgerAmountSchema,
+      channel: z.enum(LEDGER_CHANNELS, { error: 'Choisissez le canal : agent ou mobile money.' }),
+      agentId: z.preprocess((v) => (v === '' || v === null ? undefined : v), uuidSchema.optional()),
+      operator: z.preprocess(
+        (v) => (v === '' || v === null ? undefined : v),
+        z.enum(MOBILE_MONEY_OPERATORS, { error: 'Choisissez l’opérateur.' }).optional(),
+      ),
+      externalRef: optionalText(100),
+      reason: optionalText(500),
+      idempotencyKey: idempotencyKeySchema,
+    })
+    .superRefine((v, ctx) => {
+      if (v.channel === 'AGENT' && !v.agentId) {
+        ctx.addIssue({ code: 'custom', path: ['agentId'], message: 'Choisissez l’agent.' });
+      }
+      if (v.channel === 'MOBILE_MONEY' && !v.operator) {
+        ctx.addIssue({ code: 'custom', path: ['operator'], message: 'Choisissez l’opérateur.' });
+      }
+      const refRequired = v.channel === 'MOBILE_MONEY' || withdrawal;
+      if (refRequired && (v.externalRef ?? '').length < 3) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['externalRef'],
+          message:
+            v.channel === 'MOBILE_MONEY'
+              ? 'Indiquez la référence de l’opération mobile money (3 caractères au moins).'
+              : 'Indiquez la référence du reçu signé chez l’agent (3 caractères au moins).',
+        });
+      }
+    });
+
+export const depositSchema = cashOperationSchema(false);
+export type DepositInput = z.infer<typeof depositSchema>;
+export const withdrawalSchema = cashOperationSchema(true);
+export type WithdrawalInput = z.infer<typeof withdrawalSchema>;
+
+/** Frais d'un dépôt ou d'un retrait, affichés avant la confirmation. */
+export const feeQuoteQuerySchema = z.object({
+  type: z.enum(['DEPOSIT', 'WITHDRAWAL']),
+  channel: z.enum(LEDGER_CHANNELS),
+  currency: currencySchema,
+  amount: ledgerAmountSchema,
+});
+export type FeeQuoteQuery = z.infer<typeof feeQuoteQuerySchema>;
 
 /** Ajustement : crédit ou débit correctif sur le portefeuille d'un compte. */
 export const adjustmentSchema = z.object({

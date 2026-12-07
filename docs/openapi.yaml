@@ -1425,6 +1425,7 @@ paths:
             $ref: '#/components/schemas/CurrencyCode'
         - in: query
           name: accountId
+          description: Transactions du compte, et pour un agent celles qu'il a servies (D42) ; le sens (direction) est celui de ce compte
           schema:
             type: string
             format: uuid
@@ -1524,6 +1525,134 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/transactions/agent-defunding:
+    post:
+      tags:
+        - Transactions
+      summary: Retrait d'agent (D42) — KinPay remet du liquide à l'agent (agent → trésorerie) ; référence du reçu obligatoire
+      description: >-
+        Possible même si l'agent est bloqué. Refusé si le compte n'est pas un agent (AGENT_REQUIRED)
+        ou si son solde ne suffit pas (INSUFFICIENT_FUNDS). Idempotent.
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentFundingInput'
+      responses:
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/deposits:
+    post:
+      tags:
+        - Transactions
+      summary: Dépôt d'un client ou d'un marchand (D42) — chez un agent ou par mobile money
+      description: >-
+        Chez un agent : l'agent (actif, KYC 2) cède sa monnaie électronique (AGENT_INSUFFICIENT_FUNDS
+        si son solde ne suffit pas). Mobile money : contrepartie sur la trésorerie, opérateur et
+        référence obligatoires. Frais selon la grille (AGENT_DEPOSIT, MOBILE_MONEY_DEPOSIT), payés par
+        le client : le compte reçoit le montant moins les frais (FEE_EXCEEDS_AMOUNT si les frais
+        atteignent le montant). Plafonds du niveau KYC appliqués quand ils sont renseignés
+        (KYC_LIMIT_TRANSACTION, KYC_LIMIT_DAY, KYC_LIMIT_BALANCE). Compte agent :
+        AGENT_ACCOUNT_OPERATION ; compte bloqué : ACCOUNT_BLOCKED_OPERATION. Idempotent.
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashOperationInput'
+      responses:
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/withdrawals:
+    post:
+      tags:
+        - Transactions
+      summary: Retrait d'un client ou d'un marchand (D42) — chez un agent (reçu obligatoire) ou par mobile money
+      description: >-
+        Le compte est débité du montant plus les frais (AGENT_WITHDRAWAL, MOBILE_MONEY_WITHDRAWAL) ;
+        chez un agent, l'agent récupère la monnaie électronique contre le liquide remis ; par mobile
+        money, contrepartie sur la trésorerie. Référence obligatoire dans les deux cas. Plafonds KYC
+        par transaction et par jour appliqués quand ils sont renseignés. Idempotent.
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashOperationInput'
+      responses:
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerOperationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/fee-quote:
+    get:
+      tags:
+        - Transactions
+      summary: Frais d'un dépôt ou d'un retrait, affichés avant la confirmation (D42)
+      x-permission: TRANSACTIONS:EDIT
+      parameters:
+        - in: query
+          name: type
+          required: true
+          schema:
+            type: string
+            enum: [DEPOSIT, WITHDRAWAL]
+        - in: query
+          name: channel
+          required: true
+          schema:
+            $ref: '#/components/schemas/LedgerChannel'
+        - in: query
+          name: currency
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - in: query
+          name: amount
+          required: true
+          schema:
+            $ref: '#/components/schemas/LedgerAmount'
+      responses:
+        '200':
+          description: Frais et montant porté au compte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeQuote'
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /admin/transactions/adjustments:
     post:
       tags:
@@ -2365,6 +2494,7 @@ components:
         - MERCHANT_PAYMENT
         - MOBILE_MONEY_DEPOSIT
         - MOBILE_MONEY_WITHDRAWAL
+        - AGENT_DEPOSIT
         - AGENT_WITHDRAWAL
         - CURRENCY_EXCHANGE
         - BILL_PAYMENT
@@ -3793,8 +3923,15 @@ components:
                 description: Image en base64 (sans préfixe data:), 3 Mo au plus
     LedgerTransactionType:
       type: string
-      enum: [AGENT_FUNDING, ADJUSTMENT, REVERSAL]
-      description: Approvisionnement d'agent, ajustement, contre-passation (D41)
+      enum: [DEPOSIT, WITHDRAWAL, AGENT_FUNDING, AGENT_DEFUNDING, ADJUSTMENT, REVERSAL]
+      description: Dépôt, retrait (D42), approvisionnement et retrait d'agent, ajustement, contre-passation (D41)
+    LedgerChannel:
+      type: string
+      enum: [AGENT, MOBILE_MONEY]
+      description: Canal d'un dépôt ou d'un retrait (D42)
+    MobileMoneyOperator:
+      type: string
+      enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
     InternalWalletKind:
       type: string
       enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS]
@@ -3829,6 +3966,9 @@ components:
           commission,
           direction,
           account,
+          channel,
+          agent,
+          operator,
           externalRef,
           reason,
           createdAt,
@@ -3857,7 +3997,7 @@ components:
           type: string
           nullable: true
           enum: [CREDIT, DEBIT, null]
-          description: Effet sur le compte concerné
+          description: Effet sur le compte concerné (ou sur le compte filtré par accountId)
         account:
           type: object
           nullable: true
@@ -3870,6 +4010,25 @@ components:
               type: string
             type:
               $ref: '#/components/schemas/AccountType'
+        channel:
+          allOf:
+            - $ref: '#/components/schemas/LedgerChannel'
+          nullable: true
+        agent:
+          type: object
+          nullable: true
+          description: Agent chez qui le dépôt ou le retrait a eu lieu
+          required: [id, displayName]
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+        operator:
+          allOf:
+            - $ref: '#/components/schemas/MobileMoneyOperator'
+          nullable: true
         externalRef:
           type: string
           nullable: true
@@ -4045,6 +4204,45 @@ components:
           maxLength: 500
         idempotencyKey:
           $ref: '#/components/schemas/IdempotencyKey'
+    CashOperationInput:
+      type: object
+      required: [accountId, currency, amount, channel, idempotencyKey]
+      description: >-
+        Chez un agent : agentId obligatoire, externalRef (reçu signé) obligatoire pour un retrait.
+        Mobile money : operator et externalRef obligatoires.
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Client ou marchand
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/LedgerAmount'
+        channel:
+          $ref: '#/components/schemas/LedgerChannel'
+        agentId:
+          type: string
+          format: uuid
+        operator:
+          $ref: '#/components/schemas/MobileMoneyOperator'
+        externalRef:
+          type: string
+          maxLength: 100
+        reason:
+          type: string
+          maxLength: 500
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    FeeQuote:
+      type: object
+      required: [fee, accountAmount]
+      properties:
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        accountAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Dépôt — montant crédité (montant − frais) ; retrait — montant débité (montant + frais)
     AdjustmentInput:
       type: object
       required: [accountId, currency, direction, amount, reason, idempotencyKey]

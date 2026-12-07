@@ -67,7 +67,17 @@ export const ERROR_MESSAGES = {
   AMOUNT_PRECISION: 'Trop de décimales pour cette devise.',
   INSUFFICIENT_FUNDS: 'Solde insuffisant pour cette opération.',
   AGENT_NOT_ELIGIBLE:
-    'Seul un agent actif, dont l’identité est validée (niveau KYC 2), peut être approvisionné.',
+    'Seul un agent actif, dont l’identité est validée (niveau KYC 2), peut être approvisionné ou servir un client.',
+  AGENT_REQUIRED: 'Cette opération est réservée aux comptes agents.',
+  ACCOUNT_BLOCKED_OPERATION: 'Ce compte est bloqué : aucune opération d’argent n’est possible.',
+  AGENT_ACCOUNT_OPERATION:
+    'Pour un agent, utilisez « Ajouter de l’argent » (approvisionnement) ou « Faire un retrait » sur son propre compte.',
+  AGENT_INSUFFICIENT_FUNDS:
+    'L’agent n’a pas assez de solde pour ce dépôt : il doit d’abord être approvisionné.',
+  FEE_EXCEEDS_AMOUNT: 'Les frais dépassent le montant déposé.',
+  KYC_LIMIT_TRANSACTION: 'Montant supérieur au plafond par transaction du niveau KYC du compte.',
+  KYC_LIMIT_DAY: 'Plafond journalier du niveau KYC du compte dépassé.',
+  KYC_LIMIT_BALANCE: 'Le solde dépasserait le solde maximum du niveau KYC du compte.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

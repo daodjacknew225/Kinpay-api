@@ -123,6 +123,7 @@ export const FEE_OPERATIONS = [
   'MERCHANT_PAYMENT',
   'MOBILE_MONEY_DEPOSIT',
   'MOBILE_MONEY_WITHDRAWAL',
+  'AGENT_DEPOSIT',
   'AGENT_WITHDRAWAL',
   'CURRENCY_EXCHANGE',
   'BILL_PAYMENT',
@@ -135,6 +136,7 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   MERCHANT_PAYMENT: 'Paiement marchand (QR)',
   MOBILE_MONEY_DEPOSIT: 'Dépôt par mobile money',
   MOBILE_MONEY_WITHDRAWAL: 'Retrait vers mobile money',
+  AGENT_DEPOSIT: 'Dépôt chez un agent',
   AGENT_WITHDRAWAL: 'Retrait chez un agent',
   CURRENCY_EXCHANGE: 'Change CDF ↔ USD',
   BILL_PAYMENT: 'Paiement de facture',
@@ -160,6 +162,7 @@ export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
   MERCHANT_PAYMENT: 'MERCHANT',
   MOBILE_MONEY_DEPOSIT: 'CLIENT',
   MOBILE_MONEY_WITHDRAWAL: 'CLIENT',
+  AGENT_DEPOSIT: 'CLIENT',
   AGENT_WITHDRAWAL: 'CLIENT',
   CURRENCY_EXCHANGE: 'CLIENT',
   BILL_PAYMENT: 'CLIENT',
@@ -292,10 +295,20 @@ export const SITE_SETTING_PLACEHOLDERS: Record<SiteSettingKey, string> = {
 
 // ── Portefeuilles et grand livre (D41) ───────────────────────
 
-export const LEDGER_TRANSACTION_TYPES = ['AGENT_FUNDING', 'ADJUSTMENT', 'REVERSAL'] as const;
+export const LEDGER_TRANSACTION_TYPES = [
+  'DEPOSIT',
+  'WITHDRAWAL',
+  'AGENT_FUNDING',
+  'AGENT_DEFUNDING',
+  'ADJUSTMENT',
+  'REVERSAL',
+] as const;
 export type LedgerTransactionType = (typeof LEDGER_TRANSACTION_TYPES)[number];
 export const LEDGER_TRANSACTION_TYPE_LABELS: Record<LedgerTransactionType, string> = {
+  DEPOSIT: 'Dépôt',
+  WITHDRAWAL: 'Retrait',
   AGENT_FUNDING: 'Approvisionnement d’agent',
+  AGENT_DEFUNDING: 'Retrait d’agent',
   ADJUSTMENT: 'Ajustement',
   REVERSAL: 'Contre-passation',
 };
@@ -313,3 +326,30 @@ export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
 /** Sens d'un ajustement : crédit (le solde augmente) ou débit. */
 export const ADJUSTMENT_DIRECTIONS = ['CREDIT', 'DEBIT'] as const;
 export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
+
+/** Canal d'un dépôt ou d'un retrait (D42). */
+export const LEDGER_CHANNELS = ['AGENT', 'MOBILE_MONEY'] as const;
+export type LedgerChannel = (typeof LEDGER_CHANNELS)[number];
+export const LEDGER_CHANNEL_LABELS: Record<LedgerChannel, string> = {
+  AGENT: 'Chez un agent',
+  MOBILE_MONEY: 'Mobile money',
+};
+
+/** Opérateurs mobile money (D42) : référence saisie à la main, en attendant une connexion. */
+export const MOBILE_MONEY_OPERATORS = [
+  'MPESA',
+  'ORANGE_MONEY',
+  'AIRTEL_MONEY',
+  'AFRICELL_MONEY',
+] as const;
+export type MobileMoneyOperator = (typeof MOBILE_MONEY_OPERATORS)[number];
+export const MOBILE_MONEY_OPERATOR_LABELS: Record<MobileMoneyOperator, string> = {
+  MPESA: 'M-Pesa',
+  ORANGE_MONEY: 'Orange Money',
+  AIRTEL_MONEY: 'Airtel Money',
+  AFRICELL_MONEY: 'Afrimoney',
+};
+
+/** Sens d'une opération d'argent : « Ajouter de l'argent » ou « Faire un retrait » (D42). */
+export const CASH_DIRECTIONS = ['IN', 'OUT'] as const;
+export type CashDirection = (typeof CASH_DIRECTIONS)[number];

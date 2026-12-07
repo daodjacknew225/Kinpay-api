@@ -60,7 +60,10 @@ export const AUDIT_ACTIONS = {
   NFC_CHIP_DEACTIVATED: { type: 'NFC', label: 'Puce NFC désactivée définitivement' },
 
   // Portefeuilles et grand livre (D41)
+  TRANSACTION_DEPOSITED: { type: 'TRANSACTION', label: 'Dépôt enregistré' },
+  TRANSACTION_WITHDRAWN: { type: 'TRANSACTION', label: 'Retrait enregistré' },
   TRANSACTION_AGENT_FUNDED: { type: 'TRANSACTION', label: 'Agent approvisionné' },
+  TRANSACTION_AGENT_DEFUNDED: { type: 'TRANSACTION', label: 'Retrait d’agent enregistré' },
   TRANSACTION_ADJUSTED: { type: 'TRANSACTION', label: 'Portefeuille ajusté' },
   TRANSACTION_REVERSED: { type: 'TRANSACTION', label: 'Transaction contre-passée' },
 
