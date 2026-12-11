@@ -103,7 +103,7 @@ export const ERROR_MESSAGES = {
   MOBILE_MONEY_CURRENCY_UNSUPPORTED:
     'Le mobile money n’est disponible qu’en francs congolais (CDF) pour le moment.',
   MOBILE_MONEY_TEST_RESTRICTED:
-    'Environnement de test : ce montant ou ce numéro n’est pas autorisé pour une opération réelle.',
+    'Recette : ce montant dépasse le plafond ou ce numéro n’est pas dans la liste des numéros de test.',
   MOBILE_MONEY_REJECTED:
     'L’opérateur a refusé l’opération. Vérifiez le numéro et l’opérateur, puis réessayez.',
   MOBILE_MONEY_ACCOUNT_TYPE: 'Le mobile money n’est possible que pour un client ou un marchand.',
