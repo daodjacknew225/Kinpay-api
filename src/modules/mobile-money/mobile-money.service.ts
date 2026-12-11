@@ -575,7 +575,7 @@ async function submit(id: string): Promise<void> {
   } catch (err) {
     if (err instanceof partner.PartnerRejected) {
       logger.warn({ operationId: id, code: err.code }, 'Opération mobile money refusée par SasPay');
-      await settle(id, { status: 'FAILED', reference: null, fee: null }, refusal(err));
+      await settle(id, { status: 'FAILED', reference: null, fee: null }, refusal(err, op.method));
       return;
     }
     if (err instanceof partner.PartnerUnavailable) {
@@ -591,7 +591,11 @@ async function submit(id: string): Promise<void> {
 }
 
 /** Motif d'échec lisible, sans détail technique superflu. */
-function refusal(err: partner.PartnerRejected): string {
+function refusal(err: partner.PartnerRejected, method: PartnerMethod): string {
+  // Moyen non activé sur la boutique SasPay (ex. card_payments_disabled) : message pour le client
+  if (/_payments?_disabled$/.test(err.code)) {
+    return `Le paiement par ${PARTNER_METHOD_LABELS[method].toLowerCase()} n’est pas encore disponible. Essayez un autre moyen.`;
+  }
   const known: Record<string, string> = {
     insufficient_balance: 'Solde insuffisant chez le partenaire de paiement.',
     invalid_customer: 'Numéro refusé par l’opérateur.',

@@ -611,6 +611,24 @@ describe('Mobile money par SasPay (D45)', () => {
     expect(partner.ops.get('sp_1')!.body).toMatchObject({ network: 'crypto' });
   });
 
+  it('carte non activée chez le partenaire : opération échouée, message clair pour le client', async () => {
+    const grace = await holder();
+    partner.next = {
+      status: 403,
+      body: { success: false, error: { code: 'card_payments_disabled', message: 'Disabled' } },
+    };
+    const res = await request(app)
+      .post('/api/me/mobile-money/hosted-deposits')
+      .set(grace.auth)
+      .send({ method: 'CARD', currency: 'USD', amount: '1', idempotencyKey: key() });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      status: 'FAILED',
+      failureReason:
+        'Le paiement par carte bancaire n’est pas encore disponible. Essayez un autre moyen.',
+    });
+  });
+
   it('console : un dépôt manuel ne peut pas prendre le canal carte ou crypto', async () => {
     const { auth: admin } = await loginAs('Super Admin');
     const grace = await holder();
