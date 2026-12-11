@@ -157,7 +157,12 @@ export function formatAge(date: Date | string, now: Date = new Date()): string {
 
 /** Nombre au format fr-CD : 1248 → « 1 248 » ; 2 décimales au plus, sauf indication (crypto : 8). */
 export function formatNumber(value: number, maxDecimals = 2): string {
-  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: maxDecimals }).format(value);
+  // Certains navigateurs ne groupent pas les nombres à 4 chiffres en fr-CD (« 1000 ») : groupement
+  // forcé (useGrouping 'always', ES2023, absent des types ES2022)
+  const options = { maximumFractionDigits: maxDecimals, useGrouping: 'always' };
+  return new Intl.NumberFormat(LOCALE, options as unknown as Intl.NumberFormatOptions).format(
+    value,
+  );
 }
 
 /**
