@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { MOBILE_MONEY_DIRECTIONS, MOBILE_MONEY_OPERATORS, MOBILE_MONEY_STATUSES } from '../enums';
+import {
+  HOSTED_METHODS,
+  MOBILE_MONEY_DIRECTIONS,
+  MOBILE_MONEY_OPERATORS,
+  MOBILE_MONEY_STATUSES,
+  PARTNER_METHODS,
+} from '../enums';
 import { phoneSchema } from './accounts';
 import { pageSchema, pageSizeSchema, uuidSchema } from './common';
 import { pinSchema } from './space';
@@ -16,6 +22,8 @@ const optionalNote = z.preprocess(
 /** Frais d'une opération mobile money, affichés avant la confirmation (D45). */
 export const mobileMoneyQuoteQuerySchema = z.object({
   direction: z.enum(MOBILE_MONEY_DIRECTIONS),
+  /** Moyen de paiement (D46) : mobile money par défaut. */
+  method: z.enum(PARTNER_METHODS).default('MOBILE_MONEY'),
   currency: currencySchema,
   amount: ledgerAmountSchema,
 });
@@ -37,6 +45,18 @@ export const spaceMobileMoneyWithdrawalSchema = spaceMobileMoneyDepositSchema.ex
   note: optionalNote,
 });
 export type SpaceMobileMoneyWithdrawalInput = z.infer<typeof spaceMobileMoneyWithdrawalSchema>;
+
+/**
+ * Espace client : « Ajouter de l'argent » par carte bancaire ou en crypto (D46), en USD, réglé sur
+ * la page de paiement du partenaire.
+ */
+export const spaceHostedDepositSchema = z.object({
+  method: z.enum(HOSTED_METHODS, { error: 'Choisissez le moyen de paiement.' }),
+  currency: currencySchema,
+  amount: ledgerAmountSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+export type SpaceHostedDepositInput = z.infer<typeof spaceHostedDepositSchema>;
 
 /** Console : dépôt ou retrait mobile money « Via SasPay » pour un client ou un marchand (D45). */
 export const adminMobileMoneySchema = z.object({

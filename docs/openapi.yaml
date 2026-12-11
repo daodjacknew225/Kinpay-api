@@ -1828,7 +1828,7 @@ paths:
           name: channel
           required: true
           schema:
-            $ref: '#/components/schemas/LedgerChannel'
+            $ref: '#/components/schemas/CashChannel'
         - in: query
           name: currency
           required: true
@@ -2320,6 +2320,11 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/MobileMoneyDirection'
+        - name: method
+          in: query
+          schema:
+            $ref: '#/components/schemas/PartnerMethod'
+          description: Moyen de paiement (mobile money par défaut) ; carte et crypto en USD (D46)
         - name: currency
           in: query
           required: true
@@ -2376,6 +2381,48 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: Mobile money indisponible (MOBILE_MONEY_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/mobile-money/hosted-deposits:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — ajouter de l'argent par carte bancaire ou en crypto, en USD (D46)
+      description: >-
+        Le client paie sur la page de SasPay (`checkoutUrl`), qui le ramène ensuite sur l'espace
+        (/client/ajouter?operation={id}). Le portefeuille USD est crédité (montant − frais des grilles
+        « Dépôt par carte bancaire » ou « Dépôt en crypto ») quand SasPay confirme le paiement. Hors
+        production sur l'API réelle : plafond SASPAY_TEST_MAX_AMOUNT_USD et compte dont le numéro est
+        dans SASPAY_TEST_ALLOWED_PHONES.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceHostedDepositInput'
+      responses:
+        '201':
+          description: Opération créée, avec la page de paiement à ouvrir
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '400':
+          description: Devise autre que l'USD (ONLINE_PAYMENT_CURRENCY_UNSUPPORTED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Plafonds KYC, garde-fous de recette (MOBILE_MONEY_TEST_RESTRICTED), clé réutilisée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Carte et crypto indisponibles (MOBILE_MONEY_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -3247,6 +3294,8 @@ components:
         - MERCHANT_PAYMENT
         - MOBILE_MONEY_DEPOSIT
         - MOBILE_MONEY_WITHDRAWAL
+        - CARD_DEPOSIT
+        - CRYPTO_DEPOSIT
         - AGENT_DEPOSIT
         - AGENT_WITHDRAWAL
         - CURRENCY_EXCHANGE
@@ -4718,8 +4767,19 @@ components:
         envoi entre clients (D44)
     LedgerChannel:
       type: string
+      enum: [AGENT, MOBILE_MONEY, CARD, CRYPTO]
+      description: Canal d'un dépôt ou d'un retrait (D42) ; carte et crypto par SasPay (D46)
+    CashChannel:
+      type: string
       enum: [AGENT, MOBILE_MONEY]
-      description: Canal d'un dépôt ou d'un retrait (D42)
+      description: Canal d'un dépôt ou d'un retrait saisi à la console (D42)
+    PartnerMethod:
+      type: string
+      enum: [MOBILE_MONEY, CARD, CRYPTO]
+      description: Moyen de paiement par SasPay (D45, D46)
+    HostedMethod:
+      type: string
+      enum: [CARD, CRYPTO]
     MobileMoneyOperator:
       type: string
       enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
@@ -5023,7 +5083,7 @@ components:
         amount:
           $ref: '#/components/schemas/LedgerAmount'
         channel:
-          $ref: '#/components/schemas/LedgerChannel'
+          $ref: '#/components/schemas/CashChannel'
         agentId:
           type: string
           format: uuid
@@ -5351,7 +5411,7 @@ components:
       enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY]
     MobileMoneyAvailability:
       type: object
-      required: [enabled, currency, operators, testMaxAmount]
+      required: [enabled, currency, operators, testMaxAmount, hosted]
       properties:
         enabled:
           type: boolean
@@ -5363,6 +5423,31 @@ components:
             $ref: '#/components/schemas/PartnerOperator'
         testMaxAmount:
           $ref: '#/components/schemas/NullableDecimal'
+        hosted:
+          type: object
+          description: Dépôts par carte bancaire et en crypto, en USD (D46) ; liste vide = fermés
+          required: [methods, currency, testMaxAmount]
+          properties:
+            methods:
+              type: array
+              items:
+                $ref: '#/components/schemas/HostedMethod'
+            currency:
+              $ref: '#/components/schemas/CurrencyCode'
+            testMaxAmount:
+              $ref: '#/components/schemas/NullableDecimal'
+    SpaceHostedDepositInput:
+      type: object
+      required: [method, currency, amount, idempotencyKey]
+      properties:
+        method:
+          $ref: '#/components/schemas/HostedMethod'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
     SpaceMobileMoneyDepositInput:
       type: object
       required: [currency, amount, operator, phone, idempotencyKey]
@@ -5416,6 +5501,7 @@ components:
           id,
           direction,
           status,
+          method,
           currency,
           amount,
           fee,
@@ -5438,6 +5524,8 @@ components:
           $ref: '#/components/schemas/MobileMoneyDirection'
         status:
           $ref: '#/components/schemas/MobileMoneyStatus'
+        method:
+          $ref: '#/components/schemas/PartnerMethod'
         currency:
           $ref: '#/components/schemas/CurrencyCode'
         amount:
@@ -5448,13 +5536,17 @@ components:
           $ref: '#/components/schemas/Decimal'
           description: Dépôt — montant crédité ; retrait — montant débité
         operator:
-          $ref: '#/components/schemas/MobileMoneyOperator'
+          type: string
+          enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
+          nullable: true
+          description: Mobile money seulement
         phone:
           type: string
+          nullable: true
         checkoutUrl:
           type: string
           nullable: true
-          description: Page de paiement à ouvrir (opération en attente, selon l'opérateur)
+          description: Page de paiement à ouvrir (carte, crypto, ou opérateur qui ne pousse pas la demande)
         failureReason:
           type: string
           nullable: true

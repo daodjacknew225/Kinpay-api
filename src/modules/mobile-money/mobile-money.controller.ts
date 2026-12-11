@@ -3,6 +3,7 @@ import {
   adminMobileMoneySchema,
   listMobileMoneyQuerySchema,
   mobileMoneyQuoteQuerySchema,
+  spaceHostedDepositSchema,
   spaceMobileMoneyDepositSchema,
   spaceMobileMoneyWithdrawalSchema,
 } from '../../domain';
@@ -33,6 +34,37 @@ export async function quote(req: Request, res: Response): Promise<void> {
 export async function spaceDeposit(req: Request, res: Response): Promise<void> {
   const input = parse(spaceMobileMoneyDepositSchema, req.body);
   res.status(201).json(await service.spaceDeposit(accountId(req), input, requestContext(req)));
+}
+
+/**
+ * Adresse de l'espace client vue par le navigateur (l'espace peut être servi sous plusieurs noms,
+ * ex. app.kinpay.cd) : l'en-tête Origin s'il désigne ce même serveur, sinon WEB_ORIGIN.
+ */
+export function returnOrigin(req: Request): string {
+  const fallback = env().WEB_ORIGIN.replace(/\/$/, '');
+  const origin = req.get('origin');
+  if (!origin) return fallback;
+  try {
+    const u = new URL(origin);
+    if (u.hostname === req.hostname || u.origin === new URL(fallback).origin) return u.origin;
+  } catch {
+    // En-tête invalide : adresse par défaut
+  }
+  return fallback;
+}
+
+export async function spaceHostedDeposit(req: Request, res: Response): Promise<void> {
+  const input = parse(spaceHostedDepositSchema, req.body);
+  res
+    .status(201)
+    .json(
+      await service.spaceHostedDeposit(
+        accountId(req),
+        input,
+        returnOrigin(req),
+        requestContext(req),
+      ),
+    );
 }
 
 export async function spaceWithdrawal(req: Request, res: Response): Promise<void> {

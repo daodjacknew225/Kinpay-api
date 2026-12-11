@@ -11,6 +11,7 @@ import type {
   FeeOperation,
   FeePayer,
   FeeTierType,
+  HostedMethod,
   IdType,
   InternalWalletKind,
   KycChecklistItem,
@@ -25,6 +26,7 @@ import type {
   MobileMoneyOperator,
   MobileMoneyStatus,
   NfcChipStatus,
+  PartnerMethod,
   PartnerOperator,
   NfcTransactionStatus,
   RateSource,
@@ -784,6 +786,12 @@ export interface MobileMoneyAvailabilityDto {
   operators: PartnerOperator[];
   /** Garde-fous d'un environnement de test branché sur l'API réelle. */
   testMaxAmount: string | null;
+  /** Dépôts par carte bancaire et en crypto, en USD, sur la page du partenaire (D46). */
+  hosted: {
+    methods: HostedMethod[];
+    currency: string;
+    testMaxAmount: string | null;
+  };
 }
 
 /** Opération mobile money : encaissement (dépôt) ou retrait vers un numéro. */
@@ -791,15 +799,18 @@ export interface MobileMoneyOperationDto {
   id: string;
   direction: MobileMoneyDirection;
   status: MobileMoneyStatus;
+  /** Mobile money, carte bancaire ou crypto (D46). */
+  method: PartnerMethod;
   currency: string;
   amount: string;
   /** Frais KinPay, payés par le client. */
   fee: string;
   /** Dépôt : montant crédité (montant − frais) ; retrait : montant débité (montant + frais). */
   accountAmount: string;
-  operator: MobileMoneyOperator;
-  phone: string;
-  /** Page de paiement à ouvrir si l'opérateur ne pousse pas la demande sur le téléphone. */
+  /** Mobile money seulement. */
+  operator: MobileMoneyOperator | null;
+  phone: string | null;
+  /** Page de paiement à ouvrir (carte, crypto, ou opérateur qui ne pousse pas la demande). */
   checkoutUrl: string | null;
   failureReason: string | null;
   note: string | null;

@@ -123,6 +123,8 @@ export const FEE_OPERATIONS = [
   'MERCHANT_PAYMENT',
   'MOBILE_MONEY_DEPOSIT',
   'MOBILE_MONEY_WITHDRAWAL',
+  'CARD_DEPOSIT',
+  'CRYPTO_DEPOSIT',
   'AGENT_DEPOSIT',
   'AGENT_WITHDRAWAL',
   'CURRENCY_EXCHANGE',
@@ -136,6 +138,8 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   MERCHANT_PAYMENT: 'Paiement marchand (QR)',
   MOBILE_MONEY_DEPOSIT: 'Dépôt par mobile money',
   MOBILE_MONEY_WITHDRAWAL: 'Retrait vers mobile money',
+  CARD_DEPOSIT: 'Dépôt par carte bancaire',
+  CRYPTO_DEPOSIT: 'Dépôt en crypto',
   AGENT_DEPOSIT: 'Dépôt chez un agent',
   AGENT_WITHDRAWAL: 'Retrait chez un agent',
   CURRENCY_EXCHANGE: 'Change CDF ↔ USD',
@@ -162,6 +166,8 @@ export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
   MERCHANT_PAYMENT: 'MERCHANT',
   MOBILE_MONEY_DEPOSIT: 'CLIENT',
   MOBILE_MONEY_WITHDRAWAL: 'CLIENT',
+  CARD_DEPOSIT: 'CLIENT',
+  CRYPTO_DEPOSIT: 'CLIENT',
   AGENT_DEPOSIT: 'CLIENT',
   AGENT_WITHDRAWAL: 'CLIENT',
   CURRENCY_EXCHANGE: 'CLIENT',
@@ -336,13 +342,18 @@ export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
 export const ADJUSTMENT_DIRECTIONS = ['CREDIT', 'DEBIT'] as const;
 export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
 
-/** Canal d'un dépôt ou d'un retrait (D42). */
-export const LEDGER_CHANNELS = ['AGENT', 'MOBILE_MONEY'] as const;
+/** Canal d'un dépôt ou d'un retrait (D42) ; carte et crypto par le partenaire de paiement (D46). */
+export const LEDGER_CHANNELS = ['AGENT', 'MOBILE_MONEY', 'CARD', 'CRYPTO'] as const;
 export type LedgerChannel = (typeof LEDGER_CHANNELS)[number];
 export const LEDGER_CHANNEL_LABELS: Record<LedgerChannel, string> = {
   AGENT: 'Chez un agent',
   MOBILE_MONEY: 'Mobile money',
+  CARD: 'Carte bancaire',
+  CRYPTO: 'Crypto',
 };
+/** Canaux d'un dépôt ou d'un retrait saisi à la console (D42). */
+export const CASH_CHANNELS = ['AGENT', 'MOBILE_MONEY'] as const satisfies readonly LedgerChannel[];
+export type CashChannel = (typeof CASH_CHANNELS)[number];
 
 /** Opérateurs mobile money (D42) : référence saisie à la main, en attendant une connexion. */
 export const MOBILE_MONEY_OPERATORS = [
@@ -365,6 +376,23 @@ export type PartnerOperator = (typeof PARTNER_OPERATORS)[number];
 
 /** Devise des opérations mobile money par le partenaire : SasPay ne propose que le CDF en RDC. */
 export const PARTNER_CURRENCY = 'CDF';
+
+/**
+ * Moyen de paiement par le partenaire (D45, D46) : mobile money (CDF, dépôt et retrait), carte
+ * bancaire et crypto (USD, dépôt seulement, sur la page de paiement du partenaire).
+ */
+export const PARTNER_METHODS = ['MOBILE_MONEY', 'CARD', 'CRYPTO'] as const;
+export type PartnerMethod = (typeof PARTNER_METHODS)[number];
+export const PARTNER_METHOD_LABELS: Record<PartnerMethod, string> = {
+  MOBILE_MONEY: 'Mobile money',
+  CARD: 'Carte bancaire',
+  CRYPTO: 'Crypto',
+};
+/** Moyens réglés sur la page de paiement du partenaire. */
+export const HOSTED_METHODS = ['CARD', 'CRYPTO'] as const satisfies readonly PartnerMethod[];
+export type HostedMethod = (typeof HOSTED_METHODS)[number];
+/** Devise des dépôts par carte et en crypto : le partenaire ne les accepte qu'en dollars. */
+export const HOSTED_CURRENCY = 'USD';
 
 /**
  * Opérateur probable d'un numéro congolais (E.164), d'après son préfixe : 81-83 Vodacom (M-Pesa),

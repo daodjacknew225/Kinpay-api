@@ -14,10 +14,14 @@
  * minutes. Après le délai (15 min), un dépôt sans réponse est déclaré échoué ; un retrait reste en
  * attente tant que le partenaire ne donne pas d'issue (le rembourser risquerait un double paiement).
  */
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Account, MobileMoneyOperation } from '@prisma/client';
 import {
+  HOSTED_CURRENCY,
+  HOSTED_METHODS,
   PARTNER_CURRENCY,
+  PARTNER_METHOD_LABELS,
   PARTNER_OPERATORS,
   accountDisplayName,
   formatMoney,
@@ -33,6 +37,8 @@ import type {
   MobileMoneyOperationListResponse,
   MobileMoneyQuoteQuery,
   FeeQuoteDto,
+  HostedMethod,
+  PartnerMethod,
   PartnerOperator,
 } from '../../domain';
 import { env } from '../../config/env';
@@ -66,6 +72,16 @@ const FEE_OPERATION = {
   WITHDRAWAL: 'MOBILE_MONEY_WITHDRAWAL',
 } as const;
 
+/** Ligne de la grille de frais d'un dépôt selon le moyen de paiement (D46). */
+const DEPOSIT_FEE = {
+  MOBILE_MONEY: 'MOBILE_MONEY_DEPOSIT',
+  CARD: 'CARD_DEPOSIT',
+  CRYPTO: 'CRYPTO_DEPOSIT',
+} as const;
+
+/** Code réseau du partenaire pour la carte et la crypto (réseaux globaux, USD). */
+const HOSTED_NETWORKS: Record<HostedMethod, string> = { CARD: 'card', CRYPTO: 'crypto' };
+
 /** Contexte des mises à jour automatiques (notification, vérification périodique). */
 const SYSTEM: RequestContext = { adminId: null, ip: null, userAgent: 'KinPay (mobile money)' };
 
@@ -92,6 +108,11 @@ export function availability(): MobileMoneyAvailabilityDto {
     currency: PARTNER_CURRENCY,
     operators: [...PARTNER_OPERATORS],
     testMaxAmount: cfg?.maxAmount != null ? String(cfg.maxAmount) : null,
+    hosted: {
+      methods: cfg?.hosted ? [...HOSTED_METHODS] : [],
+      currency: HOSTED_CURRENCY,
+      testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
+    },
   };
 }
 
@@ -126,9 +147,16 @@ function eligibleAccount(account: Account | null): Account {
 
 /** Frais KinPay d'une opération mobile money, affichés avant la confirmation. */
 export async function quote(q: MobileMoneyQuoteQuery): Promise<FeeQuoteDto> {
-  const currency = await partnerCurrency(q.currency);
+  const hosted = q.method !== 'MOBILE_MONEY';
+  if (hosted && (q.direction !== 'DEPOSIT' || q.currency !== HOSTED_CURRENCY)) {
+    throw AppError.badRequest('ONLINE_PAYMENT_CURRENCY_UNSUPPORTED');
+  }
+  const currency = hosted
+    ? await operationCurrency(prisma(), HOSTED_CURRENCY)
+    : await partnerCurrency(q.currency);
   const amount = toAmount(q.amount, currency.decimals);
-  const fee = await operationFee(prisma(), FEE_OPERATION[q.direction], currency, amount);
+  const operation = q.direction === 'DEPOSIT' ? DEPOSIT_FEE[q.method] : FEE_OPERATION.WITHDRAWAL;
+  const fee = await operationFee(prisma(), operation, currency, amount);
   const accountAmount = q.direction === 'DEPOSIT' ? amount.minus(fee) : amount.plus(fee);
   return { fee: fee.toFixed(), accountAmount: accountAmount.toFixed() };
 }
@@ -228,8 +256,89 @@ export async function requestDeposit(
   const amount = toAmount(input.amount, currency.decimals);
   const operator = partnerOperator(input.operator);
   checkGuards(cfg, amount, input.phone);
-  const already = await existingRequest(input.idempotencyKey, {
-    accountId: input.accountId,
+  return createDeposit(
+    {
+      accountId: input.accountId,
+      method: 'MOBILE_MONEY',
+      currency,
+      amount,
+      operator,
+      phone: input.phone,
+      note: input.note ?? null,
+      idempotencyKey: input.idempotencyKey,
+      returnOrigin: null,
+    },
+    ctx,
+  );
+}
+
+/**
+ * Dépôt par carte bancaire ou en crypto (D46), en USD : le client paie sur la page du partenaire,
+ * qui le ramène ensuite sur `returnUrl` ; le compte est crédité à la confirmation.
+ */
+export async function requestHostedDeposit(
+  input: {
+    accountId: string;
+    method: HostedMethod;
+    currency: string;
+    amount: string;
+    idempotencyKey: string;
+    /** Adresse de l'espace client (https://…) où le partenaire ramène le client. */
+    returnOrigin: string;
+  },
+  ctx: RequestContext,
+): Promise<OperationRow> {
+  const cfg = config();
+  if (!cfg.hosted) throw new AppError(503, 'MOBILE_MONEY_UNAVAILABLE');
+  if (input.currency !== HOSTED_CURRENCY) {
+    throw AppError.badRequest('ONLINE_PAYMENT_CURRENCY_UNSUPPORTED');
+  }
+  const currency = await operationCurrency(prisma(), HOSTED_CURRENCY);
+  const amount = toAmount(input.amount, currency.decimals);
+  if (cfg.maxAmountUsd != null && amount.greaterThan(cfg.maxAmountUsd)) {
+    throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+  }
+  if (cfg.allowedPhones) {
+    // Hors production : seuls les comptes dont le numéro est dans la liste de test
+    const owner = await prisma().account.findUnique({ where: { id: input.accountId } });
+    if (!owner || !cfg.allowedPhones.includes(owner.phone)) {
+      throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+    }
+  }
+  return createDeposit(
+    {
+      accountId: input.accountId,
+      method: input.method,
+      currency,
+      amount,
+      operator: null,
+      phone: null,
+      note: null,
+      idempotencyKey: input.idempotencyKey,
+      returnOrigin: input.returnOrigin,
+    },
+    ctx,
+  );
+}
+
+async function createDeposit(
+  d: {
+    accountId: string;
+    method: PartnerMethod;
+    currency: { code: string; symbol: string; decimals: number };
+    amount: Prisma.Decimal;
+    operator: PartnerOperator | null;
+    phone: string | null;
+    note: string | null;
+    idempotencyKey: string;
+    returnOrigin: string | null;
+  },
+  ctx: RequestContext,
+): Promise<OperationRow> {
+  const { currency, amount } = d;
+  const id = randomUUID();
+  const already = await existingRequest(d.idempotencyKey, {
+    accountId: d.accountId,
     direction: 'DEPOSIT',
     amount,
   });
@@ -237,23 +346,24 @@ export async function requestDeposit(
 
   const op = await retryOnDeadlock(() =>
     prisma().$transaction(async (tx) => {
-      const account = eligibleAccount(
-        await tx.account.findUnique({ where: { id: input.accountId } }),
-      );
-      const fee = await operationFee(tx, FEE_OPERATION.DEPOSIT, currency, amount);
+      const account = eligibleAccount(await tx.account.findUnique({ where: { id: d.accountId } }));
+      const fee = await operationFee(tx, DEPOSIT_FEE[d.method], currency, amount);
       if (fee.greaterThanOrEqualTo(amount)) throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
       await depositLimits(tx, account, currency.code, amount, amount.minus(fee));
       const created = await tx.mobileMoneyOperation.create({
         data: {
+          id,
           direction: 'DEPOSIT',
+          method: d.method,
           accountId: account.id,
           currency: currency.code,
           amount,
           fee,
-          operator,
-          phone: input.phone,
-          note: input.note ?? null,
-          idempotencyKey: input.idempotencyKey,
+          operator: d.operator,
+          phone: d.phone,
+          note: d.note,
+          idempotencyKey: d.idempotencyKey,
+          returnUrl: d.returnOrigin ? defaultReturnUrl(id, d.returnOrigin) : null,
           createdById: ctx.adminId,
         },
       });
@@ -264,9 +374,9 @@ export async function requestDeposit(
         targetLabel: accountDisplayName(account),
         detail: [
           moneyText(amount, currency),
-          `${operatorLabel(operator)} ${formatPhone(input.phone)}`,
+          meansLabel(created),
           ...(fee.isZero() ? [] : [`Frais : ${moneyText(fee, currency)}`]),
-          ...(input.note ? [input.note] : []),
+          ...(d.note ? [d.note] : []),
         ].join(' · '),
         after: { operationId: created.id, amount: amount.toFixed(), fee: fee.toFixed() },
       });
@@ -275,6 +385,12 @@ export async function requestDeposit(
   );
   await submit(op.id);
   return load(op.id);
+}
+
+/** « Airtel Money +243 99 … », « Carte bancaire », « Crypto ». */
+function meansLabel(op: Pick<MobileMoneyOperation, 'method' | 'operator' | 'phone'>): string {
+  if (op.method !== 'MOBILE_MONEY') return PARTNER_METHOD_LABELS[op.method];
+  return `${operatorLabel(op.operator ?? '')} ${op.phone ? formatPhone(op.phone) : ''}`.trim();
 }
 
 /** Retrait : l'argent est réservé tout de suite, puis le partenaire paie le numéro. */
@@ -391,6 +507,11 @@ function customerEmail(account: Account): string {
   return from.includes('@') ? from.trim() : 'no-reply@kinpay.local';
 }
 
+/** Retour après paiement sur la page du partenaire, à défaut d'adresse fournie par l'espace client. */
+export function defaultReturnUrl(operationId: string, origin = env().WEB_ORIGIN): string {
+  return `${origin.replace(/\/$/, '')}/client/ajouter?operation=${encodeURIComponent(operationId)}`;
+}
+
 /**
  * Envoi de la demande au partenaire (clé d'idempotence = id de l'opération : un nouvel envoi après
  * une coupure ne crée pas de doublon). Refus définitif → échec ; partenaire injoignable → la
@@ -404,7 +525,11 @@ async function submit(id: string): Promise<void> {
     include: { account: true },
   });
   if (op.providerId || op.status !== 'PENDING') return;
-  const network = NETWORKS[op.operator as PartnerOperator];
+  const hosted = op.method !== 'MOBILE_MONEY';
+  const network =
+    op.method === 'MOBILE_MONEY'
+      ? NETWORKS[op.operator as PartnerOperator]
+      : HOSTED_NETWORKS[op.method];
   const metadata = { kinpay_operation: op.id };
   try {
     const result =
@@ -415,12 +540,16 @@ async function submit(id: string): Promise<void> {
               amount: op.amount.toFixed(),
               currency: op.currency,
               network,
-              phone: op.phone,
+              // Carte et crypto : pas de numéro à débiter, celui du titulaire est transmis
+              phone: op.phone ?? op.account.phone,
               email: customerEmail(op.account),
               firstName: op.account.firstName ?? op.account.businessName ?? 'Client',
               lastName: op.account.lastName ?? 'KinPay',
-              description: 'KinPay Cash : ajout d’argent',
+              description: hosted
+                ? `KinPay Cash : ajout d’argent (${PARTNER_METHOD_LABELS[op.method].toLowerCase()})`
+                : 'KinPay Cash : ajout d’argent',
               metadata,
+              returnUrl: hosted ? (op.returnUrl ?? defaultReturnUrl(op.id)) : null,
             },
             op.id,
           )
@@ -430,7 +559,7 @@ async function submit(id: string): Promise<void> {
               amount: op.amount.toFixed(),
               currency: op.currency,
               network,
-              phone: op.phone,
+              phone: op.phone ?? '',
               description: 'KinPay Cash : retrait vers mobile money',
               metadata,
             },
@@ -563,7 +692,7 @@ async function postDeposit(tx: Tx, op: MobileMoneyOperation, providerRef: string
     amount: op.amount,
     fee: op.fee,
     accountId: op.accountId,
-    channel: 'MOBILE_MONEY',
+    channel: op.method,
     operator: op.operator,
     externalRef: (providerRef ?? op.providerRef ?? op.providerId)?.slice(0, 100) ?? null,
     reason: op.note,
@@ -610,7 +739,7 @@ async function audit(
     detail: [
       op.direction === 'DEPOSIT' ? 'Dépôt' : 'Retrait',
       moneyText(op.amount, currency),
-      `${operatorLabel(op.operator)} ${formatPhone(op.phone)}`,
+      meansLabel(op),
       ...(detail ? [detail] : []),
     ].join(' · '),
     after: { operationId: op.id },
@@ -728,6 +857,7 @@ export function toDto(op: OperationRow): MobileMoneyOperationDto {
     id: op.id,
     direction: op.direction,
     status: op.status,
+    method: op.method,
     currency: op.currency,
     amount: op.amount.toFixed(),
     fee: op.fee.toFixed(),
@@ -821,6 +951,17 @@ export async function spaceDeposit(
   ctx: RequestContext,
 ): Promise<MobileMoneyOperationDto> {
   return toDto(await requestDeposit({ ...input, accountId }, { ...ctx, adminId: null }));
+}
+
+export async function spaceHostedDeposit(
+  accountId: string,
+  input: { method: HostedMethod; currency: string; amount: string; idempotencyKey: string },
+  returnOrigin: string,
+  ctx: RequestContext,
+): Promise<MobileMoneyOperationDto> {
+  return toDto(
+    await requestHostedDeposit({ ...input, accountId, returnOrigin }, { ...ctx, adminId: null }),
+  );
 }
 
 export async function spaceWithdrawal(

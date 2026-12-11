@@ -50,6 +50,8 @@ const schema = z.object({
   // Garde-fous hors production quand l'API appelée est la vraie (argent réel) : montant maximum
   // par opération et numéros autorisés (séparés par des virgules, format +243…)
   SASPAY_TEST_MAX_AMOUNT: optional(z.coerce.number().positive()),
+  /** Plafond par opération en USD (carte, crypto) hors production ; sans lui, carte et crypto restent fermées. */
+  SASPAY_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
   SASPAY_TEST_ALLOWED_PHONES: optional(z.string()),
   // Délai après lequel une opération sans réponse est revérifiée puis, si besoin, déclarée échouée
   MOBILE_MONEY_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(15),

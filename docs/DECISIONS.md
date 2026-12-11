@@ -422,3 +422,12 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - **Pas encore** : comptabilisation des frais SasPay au grand livre (relevés seulement sur l'opération, `partenaire_frais`) et rapprochement avec le solde SasPay (sprint 5) ; carte bancaire (USD) ; Africell.
 - Journal : « Dépôt mobile money demandé », « Retrait mobile money demandé », « Opération mobile money réussie / échouée ».
 - Migration `20261211111727_operations_mobile_money`.
+
+## D46 — Ajout d'argent par carte bancaire et en crypto (SasPay)
+
+- Demande du porteur du projet (11/12/2026) : ajouter les deux moyens « globaux » de SasPay, **carte bancaire** (Visa/Mastercard) et **crypto** (stablecoins), d'abord ; l'ouverture des autres pays viendra ensuite. Choix validés : frais SasPay **absorbés par KinPay**, **espace client seulement** (pas dans la console).
+- SasPay ne les accepte qu'en **encaissement** et en **USD**, uniquement sur sa **page de paiement** (pas d'envoi vers une carte). « Ajouter de l'argent » propose donc Mobile money (CDF), Carte bancaire et Crypto (USD) : le client est envoyé sur la page SasPay, qui le **ramène sur l'espace** (`/client/ajouter?operation=<id>`, adresse vue par le navigateur, sinon WEB_ORIGIN) ; le portefeuille **USD** est crédité à la confirmation, comme pour le mobile money (webhook signé, revérification, vérification périodique, délai). `POST /me/mobile-money/hosted-deposits`.
+- Grand livre : nouveaux canaux **Carte bancaire** et **Crypto** (« Fonds chez le partenaire » − montant, compte + (montant − frais), frais + frais). Grille de frais : nouvelles lignes « Dépôt par carte bancaire » et « Dépôt en crypto », vides par défaut (aucun frais tant qu'elles ne sont pas renseignées). Les canaux d'un dépôt saisi à la console restent agent et mobile money.
+- Recette (API réelle) : carte et crypto ouvertes seulement avec un plafond en dollars (`SASPAY_TEST_MAX_AMOUNT_USD`), et seulement pour les comptes dont le numéro est dans `SASPAY_TEST_ALLOWED_PHONES`.
+- Table `operations_mobile_money` : colonne `moyen`, opérateur et numéro facultatifs, `lien_retour`. Migration `20261211170820_paiement_carte_crypto`.
+- Pas encore : remboursement ou contestation d'un paiement par carte (à suivre chez SasPay) ; autres pays.

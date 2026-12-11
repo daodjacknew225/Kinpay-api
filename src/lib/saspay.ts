@@ -40,6 +40,12 @@ export interface PartnerConfig {
   /** Garde-fous hors production : montant maximum, numéros autorisés (null = pas de limite). */
   maxAmount: number | null;
   allowedPhones: string[] | null;
+  /**
+   * Carte et crypto (USD, D46) ouvertes : toujours en production ; hors production, seulement avec
+   * un plafond en dollars (SASPAY_TEST_MAX_AMOUNT_USD).
+   */
+  hosted: boolean;
+  maxAmountUsd: number | null;
 }
 
 let warned = false;
@@ -71,6 +77,8 @@ export function partnerConfig(): PartnerConfig | null {
     live,
     maxAmount: guarded ? (e.SASPAY_TEST_MAX_AMOUNT ?? null) : null,
     allowedPhones: guarded ? (phones ?? null) : null,
+    hosted: !guarded || !!e.SASPAY_TEST_MAX_AMOUNT_USD,
+    maxAmountUsd: guarded ? (e.SASPAY_TEST_MAX_AMOUNT_USD ?? null) : null,
   };
 }
 
@@ -165,6 +173,8 @@ export interface CollectInput {
   lastName: string;
   description: string;
   metadata: Record<string, string>;
+  /** Page de retour après paiement sur la page hébergée (carte, crypto). */
+  returnUrl?: string | null;
 }
 
 /**
@@ -186,6 +196,8 @@ export async function collect(
       country: 'CD',
       network: input.network,
       description: input.description,
+      // Obligatoire pour la carte et la crypto : retour chez KinPay après paiement (D46)
+      ...(input.returnUrl ? { return_url: input.returnUrl } : {}),
       customer: {
         email: input.email,
         first_name: input.firstName,

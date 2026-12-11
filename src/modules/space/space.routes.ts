@@ -40,6 +40,12 @@ export function spaceRoutes(): Router {
   router.get('/mobile-money/quote', ...client, mobileMoney.quote);
   router.post('/mobile-money/deposits', limit.session, ...client, mobileMoney.spaceDeposit);
   router.post(
+    '/mobile-money/hosted-deposits',
+    limit.session,
+    ...client,
+    mobileMoney.spaceHostedDeposit,
+  );
+  router.post(
     '/mobile-money/withdrawals',
     limit.credentials,
     ...client,

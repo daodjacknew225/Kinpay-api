@@ -60,7 +60,11 @@ function fakeFetch(url: string, init: RequestInit): Promise<Response> {
       body: JSON.parse(String(init.body)) as Record<string, unknown>,
       key,
     });
-    return json(201, { success: true, data: { id, status: 'PENDING', checkout_url: '' } });
+    const hosted = ['card', 'crypto'].includes(String(partner.ops.get(id)!.body['network']));
+    return json(201, {
+      success: true,
+      data: { id, status: 'PENDING', checkout_url: hosted ? `https://pay.saspay.test/${id}` : '' },
+    });
   }
   const id = /\/(payments|payouts)\/([^/]+)\/verify/.exec(path)?.[2] ?? '';
   const op = partner.ops.get(id);
@@ -77,6 +81,7 @@ function configure(extra: Record<string, string> = {}) {
     SASPAY_SECRET_KEY: 'sk_test_kinpay_0123456789',
     SASPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
     SASPAY_TEST_MAX_AMOUNT: '',
+    SASPAY_TEST_MAX_AMOUNT_USD: '',
     SASPAY_TEST_ALLOWED_PHONES: '',
     ...extra,
   });
@@ -501,5 +506,122 @@ describe('Mobile money par SasPay (D45)', () => {
       .set(admin);
     expect(detail.body).toMatchObject({ status: 'SUCCESS', account: { id: grace.account.id } });
     expect(await balance({ accountId: grace.account.id })).toBe('5000');
+  });
+
+  it('carte bancaire (D46) : USD, page de paiement, retour vers l’espace, crédit au canal carte', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await db.fee.create({
+      data: {
+        operation: 'CARD_DEPOSIT',
+        currency: 'USD',
+        payer: 'CLIENT',
+        updatedAt: new Date(Date.now() + 60_000),
+        tiers: { create: [{ from: '0', type: 'PERCENT', value: '2' }] },
+      },
+    });
+    const quote = await request(app)
+      .get('/api/me/mobile-money/quote')
+      .query({ direction: 'DEPOSIT', method: 'CARD', currency: 'USD', amount: '50' })
+      .set(grace.auth);
+    expect(quote.body).toEqual({ fee: '1', accountAmount: '49' });
+
+    const res = await request(app)
+      .post('/api/me/mobile-money/hosted-deposits')
+      .set(grace.auth)
+      .set('Origin', 'https://ailleurs.example')
+      .send({ method: 'CARD', currency: 'USD', amount: '50', idempotencyKey: key() });
+    expect(res.status).toBe(201);
+    const op = res.body as MobileMoneyOperationDto;
+    expect(op).toMatchObject({
+      method: 'CARD',
+      status: 'PENDING',
+      currency: 'USD',
+      operator: null,
+      phone: null,
+      checkoutUrl: 'https://pay.saspay.test/sp_1',
+    });
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({
+      amount: '50',
+      currency: 'USD',
+      network: 'card',
+      fee_charge_mode: 'DEDUCTED',
+      // Origine inconnue : retour vers l'adresse officielle de l'espace
+      return_url: `http://localhost:4200/client/ajouter?operation=${op.id}`,
+      customer: { phone: grace.account.phone },
+    });
+
+    partner.ops.get('sp_1')!.status = 'SUCCESS';
+    await webhook({ event: 'transaction.success', data: { id: 'sp_1' } });
+    const usd = await db.wallet.findUniqueOrThrow({
+      where: { accountId_currency: { accountId: grace.account.id, currency: 'USD' } },
+    });
+    expect(usd.balance.toFixed()).toBe('49');
+    const t = await db.ledgerTransaction.findFirstOrThrow({ where: { type: 'DEPOSIT' } });
+    expect(t).toMatchObject({ channel: 'CARD', operator: null, currency: 'USD' });
+    await ledgerBalanced(admin);
+  });
+
+  it('carte et crypto : USD seulement ; hors production, plafond en dollars et compte de test', async () => {
+    const grace = await holder();
+    const hosted = (body: Record<string, unknown>) =>
+      request(app)
+        .post('/api/me/mobile-money/hosted-deposits')
+        .set(grace.auth)
+        .send({ method: 'CRYPTO', currency: 'USD', amount: '10', idempotencyKey: key(), ...body });
+    expect((await hosted({ currency: 'CDF' })).body.error.code).toBe(
+      'ONLINE_PAYMENT_CURRENCY_UNSUPPORTED',
+    );
+    expect((await hosted({ method: 'MOBILE_MONEY' })).status).toBe(400);
+
+    // API réelle hors production : sans plafond en dollars, carte et crypto restent fermées
+    configure({
+      SASPAY_API_URL: 'https://api.saspay.me/api/v1',
+      SASPAY_TEST_MAX_AMOUNT: '1000',
+      SASPAY_TEST_ALLOWED_PHONES: grace.account.phone,
+    });
+    const closed = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
+    expect(closed.body).toMatchObject({ enabled: true, hosted: { methods: [] } });
+    expect((await hosted({})).status).toBe(503);
+
+    configure({
+      SASPAY_API_URL: 'https://api.saspay.me/api/v1',
+      SASPAY_TEST_MAX_AMOUNT: '1000',
+      SASPAY_TEST_MAX_AMOUNT_USD: '5',
+      SASPAY_TEST_ALLOWED_PHONES: '+243990000000',
+    });
+    const open = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
+    expect(open.body.hosted).toEqual({
+      methods: ['CARD', 'CRYPTO'],
+      currency: 'USD',
+      testMaxAmount: '5',
+    });
+    expect((await hosted({ amount: '6' })).body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
+    // Compte dont le numéro n'est pas dans la liste de test
+    expect((await hosted({ amount: '5' })).body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
+
+    configure({
+      SASPAY_API_URL: 'https://api.saspay.me/api/v1',
+      SASPAY_TEST_MAX_AMOUNT: '1000',
+      SASPAY_TEST_MAX_AMOUNT_USD: '5',
+      SASPAY_TEST_ALLOWED_PHONES: grace.account.phone,
+    });
+    const ok = await hosted({ amount: '5' });
+    expect(ok.status).toBe(201);
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({ network: 'crypto' });
+  });
+
+  it('console : un dépôt manuel ne peut pas prendre le canal carte ou crypto', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    const res = await request(app).post('/api/admin/transactions/deposits').set(admin).send({
+      accountId: grace.account.id,
+      currency: 'USD',
+      amount: '10',
+      channel: 'CARD',
+      externalRef: 'REF-123',
+      idempotencyKey: key(),
+    });
+    expect(res.status).toBe(400);
   });
 });

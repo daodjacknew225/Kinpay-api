@@ -106,6 +106,8 @@ enum FeeOperation {
   MERCHANT_PAYMENT
   MOBILE_MONEY_DEPOSIT
   MOBILE_MONEY_WITHDRAWAL
+  CARD_DEPOSIT
+  CRYPTO_DEPOSIT
   AGENT_DEPOSIT
   AGENT_WITHDRAWAL
   CURRENCY_EXCHANGE
@@ -178,6 +180,17 @@ enum LedgerTransactionType {
 enum LedgerChannel {
   AGENT
   MOBILE_MONEY
+  /// Carte bancaire par le partenaire de paiement (D46)
+  CARD
+  /// Cryptomonnaie (stablecoins) par le partenaire de paiement (D46)
+  CRYPTO
+}
+
+/// Moyen de paiement d'une opération passée par le partenaire (D45, D46)
+enum PartnerMethod {
+  MOBILE_MONEY
+  CARD
+  CRYPTO
 }
 
 /// Opérateur mobile money (D42) ; saisie manuelle de la référence en attendant une connexion
@@ -726,9 +739,12 @@ model MobileMoneyOperation {
   amount         Decimal              @map("montant") @db.Decimal(28, 8)
   /// Frais KinPay (grille « Dépôt / Retrait mobile money »), payés par le client
   fee            Decimal              @default(0) @map("frais") @db.Decimal(28, 8)
-  operator       MobileMoneyOperator  @map("operateur")
+  /// Mobile money, ou carte et crypto (page de paiement hébergée, USD, dépôt seulement — D46)
+  method         PartnerMethod        @default(MOBILE_MONEY) @map("moyen")
+  /// Opérateur et numéro : mobile money seulement
+  operator       MobileMoneyOperator? @map("operateur")
   /// Numéro mobile money débité (dépôt) ou crédité (retrait), en E.164
-  phone          String               @map("telephone") @db.VarChar(20)
+  phone          String?              @map("telephone") @db.VarChar(20)
   provider       String               @default("SASPAY") @map("partenaire") @db.VarChar(20)
   /// Identifiant de la transaction chez le partenaire
   providerId     String?              @unique @map("partenaire_id") @db.VarChar(64)
@@ -737,6 +753,8 @@ model MobileMoneyOperation {
   providerFee    Decimal?             @map("partenaire_frais") @db.Decimal(28, 8)
   /// Page de paiement à ouvrir quand l'opérateur ne pousse pas la demande sur le téléphone
   checkoutUrl    String?              @map("lien_paiement") @db.Text
+  /// Adresse où le partenaire ramène le client après paiement sur sa page (carte, crypto)
+  returnUrl      String?              @map("lien_retour") @db.VarChar(500)
   /// Écriture au grand livre : dépôt confirmé, ou retrait réservé dès la demande
   transactionId  String?              @unique @map("transaction_id") @db.Char(36)
   failureReason  String?              @map("motif_echec") @db.VarChar(255)

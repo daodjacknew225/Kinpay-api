@@ -106,6 +106,8 @@ export const ERROR_MESSAGES = {
     'Recette : ce montant dépasse le plafond ou ce numéro n’est pas dans la liste des numéros de test.',
   MOBILE_MONEY_REJECTED:
     'L’opérateur a refusé l’opération. Vérifiez le numéro et l’opérateur, puis réessayez.',
+  ONLINE_PAYMENT_CURRENCY_UNSUPPORTED:
+    'La carte bancaire et la crypto ne sont disponibles qu’en dollars (USD) pour l’ajout d’argent.',
   MOBILE_MONEY_ACCOUNT_TYPE: 'Le mobile money n’est possible que pour un client ou un marchand.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',

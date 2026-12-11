@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   ADJUSTMENT_DIRECTIONS,
-  LEDGER_CHANNELS,
+  CASH_CHANNELS,
   LEDGER_TRANSACTION_TYPES,
   MOBILE_MONEY_OPERATORS,
 } from '../enums';
@@ -78,7 +78,7 @@ const cashOperationSchema = (withdrawal: boolean) =>
       accountId: uuidSchema,
       currency: currencySchema,
       amount: ledgerAmountSchema,
-      channel: z.enum(LEDGER_CHANNELS, { error: 'Choisissez le canal : agent ou mobile money.' }),
+      channel: z.enum(CASH_CHANNELS, { error: 'Choisissez le canal : agent ou mobile money.' }),
       agentId: z.preprocess((v) => (v === '' || v === null ? undefined : v), uuidSchema.optional()),
       operator: z.preprocess(
         (v) => (v === '' || v === null ? undefined : v),
@@ -116,7 +116,7 @@ export type WithdrawalInput = z.infer<typeof withdrawalSchema>;
 /** Frais d'un dépôt ou d'un retrait, affichés avant la confirmation. */
 export const feeQuoteQuerySchema = z.object({
   type: z.enum(['DEPOSIT', 'WITHDRAWAL']),
-  channel: z.enum(LEDGER_CHANNELS),
+  channel: z.enum(CASH_CHANNELS),
   currency: currencySchema,
   amount: ledgerAmountSchema,
 });
