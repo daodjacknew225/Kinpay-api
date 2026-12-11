@@ -6,6 +6,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env';
 import { logger } from './lib/logger';
 import { prisma } from './lib/prisma';
+import { saspayWebhook, webhookAlive } from './modules/mobile-money/mobile-money.controller';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { apiRoutes } from './routes';
 
@@ -42,6 +43,13 @@ export function createApp(): express.Express {
       autoLogging: { ignore: (req) => req.url === '/api/health' },
     }),
   );
+  // Notifications du partenaire de paiement : corps brut (signature calculée dessus, D45)
+  app.post(
+    '/api/webhooks/saspay',
+    express.raw({ type: () => true, limit: '100kb' }),
+    saspayWebhook,
+  );
+  app.get('/api/webhooks/saspay', webhookAlive);
   // JSON limité à 100 Ko, sauf le dépôt d'un dossier KYC (photos en base64, D36) : 16 Mo
   const smallJson = express.json({ limit: '100kb' });
   const kycJson = express.json({ limit: '16mb' });

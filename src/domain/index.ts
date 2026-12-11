@@ -17,3 +17,4 @@ export * from './schemas/nfc';
 export * from './schemas/kyc';
 export * from './schemas/transactions';
 export * from './schemas/space';
+export * from './schemas/mobile-money';

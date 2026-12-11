@@ -20,6 +20,7 @@ import * as publicController from './modules/public/public.controller';
 import * as roles from './modules/roles/roles.controller';
 import * as settings from './modules/settings/settings.controller';
 import { spaceRoutes } from './modules/space/space.routes';
+import * as mobileMoney from './modules/mobile-money/mobile-money.controller';
 import * as transactions from './modules/transactions/transactions.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
@@ -173,6 +174,12 @@ export function apiRoutes(): Router {
   admin.get('/transactions', tx('VIEW'), transactions.list);
   admin.get('/transactions/ledger-check', tx('VIEW'), transactions.ledgerCheck);
   admin.get('/transactions/fee-quote', tx('EDIT'), transactions.feeQuote);
+  // Mobile money par le partenaire de paiement SasPay (D45)
+  admin.get('/transactions/mobile-money', tx('VIEW'), mobileMoney.list);
+  admin.get('/transactions/mobile-money/availability', tx('VIEW'), mobileMoney.availability);
+  admin.get('/transactions/mobile-money/:id', tx('VIEW'), mobileMoney.detail);
+  admin.post('/transactions/mobile-money/deposits', tx('EDIT'), mobileMoney.adminDeposit);
+  admin.post('/transactions/mobile-money/withdrawals', tx('EDIT'), mobileMoney.adminWithdrawal);
   admin.get('/transactions/:id', tx('VIEW'), transactions.detail);
   admin.post('/transactions/agent-funding', tx('EDIT'), transactions.fundAgent);
   admin.post('/transactions/agent-defunding', tx('EDIT'), transactions.defundAgent);

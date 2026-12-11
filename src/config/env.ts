@@ -4,6 +4,10 @@ const base64Key32 = z.string().refine((v) => Buffer.from(v, 'base64').length ===
   message: 'doit contenir 32 octets encodés en base64',
 });
 
+/** Variable facultative : une valeur vide vaut « absente ». */
+const optional = <T extends z.ZodType>(type: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), type.optional());
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** Nom de l'environnement hébergé (affiché dans les journaux) : local, recette, production. */
@@ -38,6 +42,17 @@ const schema = z.object({
   RATE_API_URL: z.url().default('https://open.er-api.com/v6/latest'),
   // Cours des cryptomonnaies (D31) : CoinGecko, accès public sans clé
   CRYPTO_RATE_API_URL: z.url().default('https://api.coingecko.com/api/v3'),
+
+  // Mobile money par le partenaire SasPay (D45). Sans clé secrète, la fonction est désactivée.
+  SASPAY_API_URL: z.url().default('https://api.saspay.me/api/v1'),
+  SASPAY_SECRET_KEY: optional(z.string().min(10)),
+  SASPAY_WEBHOOK_SECRET: optional(z.string().min(10)),
+  // Garde-fous hors production quand l'API appelée est la vraie (argent réel) : montant maximum
+  // par opération et numéros autorisés (séparés par des virgules, format +243…)
+  SASPAY_TEST_MAX_AMOUNT: optional(z.coerce.number().positive()),
+  SASPAY_TEST_ALLOWED_PHONES: optional(z.string()),
+  // Délai après lequel une opération sans réponse est revérifiée puis, si besoin, déclarée échouée
+  MOBILE_MONEY_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(15),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -21,8 +21,11 @@ import type {
   KycStatus,
   LedgerChannel,
   LedgerTransactionType,
+  MobileMoneyDirection,
   MobileMoneyOperator,
+  MobileMoneyStatus,
   NfcChipStatus,
+  PartnerOperator,
   NfcTransactionStatus,
   RateSource,
 } from './enums';
@@ -770,3 +773,51 @@ export interface SavedRecipientDto {
   lastUsedAt: string | null;
   createdAt: string;
 }
+
+// ─── Mobile money par le partenaire de paiement (D45) ──────────
+
+/** Disponibilité du mobile money par le partenaire, pour l'affichage des écrans. */
+export interface MobileMoneyAvailabilityDto {
+  enabled: boolean;
+  /** Seule devise acceptée (CDF). */
+  currency: string;
+  operators: PartnerOperator[];
+  /** Garde-fous d'un environnement de test branché sur l'API réelle. */
+  testMaxAmount: string | null;
+}
+
+/** Opération mobile money : encaissement (dépôt) ou retrait vers un numéro. */
+export interface MobileMoneyOperationDto {
+  id: string;
+  direction: MobileMoneyDirection;
+  status: MobileMoneyStatus;
+  currency: string;
+  amount: string;
+  /** Frais KinPay, payés par le client. */
+  fee: string;
+  /** Dépôt : montant crédité (montant − frais) ; retrait : montant débité (montant + frais). */
+  accountAmount: string;
+  operator: MobileMoneyOperator;
+  phone: string;
+  /** Page de paiement à ouvrir si l'opérateur ne pousse pas la demande sur le téléphone. */
+  checkoutUrl: string | null;
+  failureReason: string | null;
+  note: string | null;
+  /** Transaction KinPay (dépôt confirmé, ou retrait réservé dès la demande). */
+  transactionId: string | null;
+  transactionRef: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+/** Vue console : avec le compte, le partenaire et l'auteur de la demande. */
+export interface AdminMobileMoneyOperationDto extends MobileMoneyOperationDto {
+  account: { id: string; name: string; type: AccountType; phone: string };
+  providerId: string | null;
+  providerRef: string | null;
+  providerFee: string | null;
+  /** Administrateur à l'origine ; null = le client depuis son espace. */
+  createdBy: string | null;
+}
+
+export type MobileMoneyOperationListResponse = Paginated<AdminMobileMoneyOperationDto>;

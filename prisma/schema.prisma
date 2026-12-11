@@ -158,6 +158,8 @@ enum InternalWalletKind {
   FEES
   COMMISSIONS
   ADJUSTMENTS
+  /// Argent détenu chez le partenaire de paiement (SasPay, D45) : encaissements et retraits mobile money
+  PAYMENT_PARTNER
 }
 
 /// Type d'une transaction du grand livre (D41) ; d'autres types viendront aux sprints 5 et 6
@@ -184,6 +186,21 @@ enum MobileMoneyOperator {
   ORANGE_MONEY
   AIRTEL_MONEY
   AFRICELL_MONEY
+}
+
+/// Sens d'une opération mobile money passée par le partenaire de paiement (D45)
+enum MobileMoneyDirection {
+  /// Encaissement : le client paie depuis son mobile money, son solde KinPay est crédité
+  DEPOSIT
+  /// Retrait : le solde KinPay est débité, le partenaire paie le numéro mobile money
+  WITHDRAWAL
+}
+
+/// Statut d'une opération mobile money auprès du partenaire (D45)
+enum MobileMoneyStatus {
+  PENDING
+  SUCCESS
+  FAILED
 }
 
 enum AdminTokenType {
@@ -349,6 +366,7 @@ model Account {
   sessions          AccountSession[]
   savedRecipients   SavedRecipient[]        @relation("RecipientOwner")
   savedBy           SavedRecipient[]        @relation("RecipientTarget")
+  mobileMoneyOps    MobileMoneyOperation[]
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -661,12 +679,13 @@ model LedgerTransaction {
   createdById    String?               @map("cree_par_id") @db.Char(36)
   createdAt      DateTime              @default(now()) @map("cree_le")
 
-  account   Account?           @relation("LedgerAccount", fields: [accountId], references: [id], onDelete: Restrict)
-  agent     Account?           @relation("LedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  recipient Account?           @relation("LedgerRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
-  reverses  LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
-  reversal  LedgerTransaction? @relation("Reversal")
-  entries   LedgerEntry[]
+  account              Account?              @relation("LedgerAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  agent                Account?              @relation("LedgerAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  recipient            Account?              @relation("LedgerRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  reverses             LedgerTransaction?    @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal             LedgerTransaction?    @relation("Reversal")
+  mobileMoneyOperation MobileMoneyOperation?
+  entries              LedgerEntry[]
 
   @@index([createdAt(sort: Desc)])
   @@index([accountId, createdAt])
@@ -691,6 +710,53 @@ model LedgerEntry {
   @@index([walletId, createdAt])
   @@index([transactionId])
   @@map("ecritures")
+}
+
+// ─── Opérations mobile money par le partenaire de paiement (D45) ──
+
+/// Encaissement ou retrait mobile money passé par SasPay. Dépôt : écriture au grand livre
+/// seulement quand le partenaire confirme le paiement. Retrait : écriture dès la demande (l'argent
+/// est réservé), contre-passée si le partenaire échoue.
+model MobileMoneyOperation {
+  id             String               @id @default(uuid()) @db.Char(36)
+  direction      MobileMoneyDirection @map("sens")
+  status         MobileMoneyStatus    @default(PENDING) @map("statut")
+  accountId      String               @map("compte_id") @db.Char(36)
+  currency       String               @map("devise") @db.VarChar(10)
+  amount         Decimal              @map("montant") @db.Decimal(28, 8)
+  /// Frais KinPay (grille « Dépôt / Retrait mobile money »), payés par le client
+  fee            Decimal              @default(0) @map("frais") @db.Decimal(28, 8)
+  operator       MobileMoneyOperator  @map("operateur")
+  /// Numéro mobile money débité (dépôt) ou crédité (retrait), en E.164
+  phone          String               @map("telephone") @db.VarChar(20)
+  provider       String               @default("SASPAY") @map("partenaire") @db.VarChar(20)
+  /// Identifiant de la transaction chez le partenaire
+  providerId     String?              @unique @map("partenaire_id") @db.VarChar(64)
+  providerRef    String?              @map("partenaire_reference") @db.VarChar(100)
+  /// Frais facturés par le partenaire (à la charge de KinPay), pour le rapprochement
+  providerFee    Decimal?             @map("partenaire_frais") @db.Decimal(28, 8)
+  /// Page de paiement à ouvrir quand l'opérateur ne pousse pas la demande sur le téléphone
+  checkoutUrl    String?              @map("lien_paiement") @db.Text
+  /// Écriture au grand livre : dépôt confirmé, ou retrait réservé dès la demande
+  transactionId  String?              @unique @map("transaction_id") @db.Char(36)
+  failureReason  String?              @map("motif_echec") @db.VarChar(255)
+  note           String?              @db.VarChar(500)
+  /// Clé d'idempotence du demandeur (espace ou console) ; envoyée aussi au partenaire
+  idempotencyKey String               @unique @map("cle_idempotence") @db.VarChar(64)
+  /// Administrateur à l'origine (console) ; vide = le client depuis son espace
+  createdById    String?              @map("cree_par_id") @db.Char(36)
+  lastCheckedAt  DateTime?            @map("verifie_le")
+  completedAt    DateTime?            @map("termine_le")
+  createdAt      DateTime             @default(now()) @map("cree_le")
+  updatedAt      DateTime             @updatedAt @map("modifie_le")
+
+  account     Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transaction LedgerTransaction? @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([accountId, createdAt])
+  @@index([createdAt(sort: Desc)])
+  @@map("operations_mobile_money")
 }
 
 // ─── Espaces web des titulaires (D43) ─────────────────────────

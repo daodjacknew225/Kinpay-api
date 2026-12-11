@@ -73,6 +73,10 @@ export const AUDIT_ACTIONS = {
   TRANSACTION_ADJUSTED: { type: 'TRANSACTION', label: 'Portefeuille ajusté' },
   TRANSACTION_REVERSED: { type: 'TRANSACTION', label: 'Transaction contre-passée' },
   TRANSACTION_TRANSFERRED: { type: 'TRANSACTION', label: 'Envoi entre clients' },
+  MOBILE_MONEY_DEPOSIT_REQUESTED: { type: 'TRANSACTION', label: 'Dépôt mobile money demandé' },
+  MOBILE_MONEY_WITHDRAWAL_REQUESTED: { type: 'TRANSACTION', label: 'Retrait mobile money demandé' },
+  MOBILE_MONEY_SUCCEEDED: { type: 'TRANSACTION', label: 'Opération mobile money réussie' },
+  MOBILE_MONEY_FAILED: { type: 'TRANSACTION', label: 'Opération mobile money échouée' },
 
   // Paramètres (sprint 3)
   CURRENCY_CREATED: { type: 'SETTINGS', label: 'Devise ajoutée' },

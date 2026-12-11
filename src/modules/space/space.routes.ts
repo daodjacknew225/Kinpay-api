@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticateAccount, requireAccountType } from '../../middlewares/authenticate-account';
 import { SPACE_CSRF_COOKIE, csrfGuard } from '../../middlewares/csrf';
 import { authRateLimits } from '../../middlewares/rate-limit';
+import * as mobileMoney from '../mobile-money/mobile-money.controller';
 import * as space from './space.controller';
 
 /**
@@ -33,6 +34,18 @@ export function spaceRoutes(): Router {
   router.post('/recipients', limit.session, ...client, space.addRecipient);
   router.put('/recipients/:id', ...client, space.updateRecipient);
   router.delete('/recipients/:id', ...client, space.removeRecipient);
+
+  // Espace client : mobile money par le partenaire de paiement SasPay (D45)
+  router.get('/mobile-money/availability', ...client, mobileMoney.availability);
+  router.get('/mobile-money/quote', ...client, mobileMoney.quote);
+  router.post('/mobile-money/deposits', limit.session, ...client, mobileMoney.spaceDeposit);
+  router.post(
+    '/mobile-money/withdrawals',
+    limit.credentials,
+    ...client,
+    mobileMoney.spaceWithdrawal,
+  );
+  router.get('/mobile-money/operations/:id', ...client, mobileMoney.spaceOperation);
 
   return router;
 }

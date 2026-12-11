@@ -2,14 +2,18 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './lib/logger';
 import { disconnectPrisma } from './lib/prisma';
+import { startSweeper, stopSweeper } from './modules/mobile-money/mobile-money.service';
 
 const port = env().API_PORT;
 const server = createApp().listen(port, () => {
   logger.info(`API KinPay démarrée sur le port ${port}`);
 });
+// Suivi des opérations mobile money en attente chez le partenaire (D45)
+startSweeper();
 
 async function shutdown(signal: string): Promise<void> {
   logger.info(`${signal} reçu, arrêt en cours…`);
+  stopSweeper();
   server.close();
   await disconnectPrisma();
   process.exit(0);

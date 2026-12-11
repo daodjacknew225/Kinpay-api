@@ -96,6 +96,17 @@ export const ERROR_MESSAGES = {
     'Le destinataire ne peut pas recevoir ce montant : son solde dépasserait le plafond de son compte.',
   TRANSFER_SELF: 'Vous ne pouvez pas vous envoyer de l’argent à vous-même.',
   RECIPIENT_ALREADY_SAVED: 'Ce destinataire est déjà enregistré.',
+  MOBILE_MONEY_UNAVAILABLE:
+    'Le mobile money est momentanément indisponible. Réessayez dans quelques minutes.',
+  MOBILE_MONEY_OPERATOR_UNSUPPORTED:
+    'Cet opérateur n’est pas encore pris en charge : choisissez M-Pesa, Orange Money ou Airtel Money.',
+  MOBILE_MONEY_CURRENCY_UNSUPPORTED:
+    'Le mobile money n’est disponible qu’en francs congolais (CDF) pour le moment.',
+  MOBILE_MONEY_TEST_RESTRICTED:
+    'Environnement de test : ce montant ou ce numéro n’est pas autorisé pour une opération réelle.',
+  MOBILE_MONEY_REJECTED:
+    'L’opérateur a refusé l’opération. Vérifiez le numéro et l’opérateur, puis réessayez.',
+  MOBILE_MONEY_ACCOUNT_TYPE: 'Le mobile money n’est possible que pour un client ou un marchand.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

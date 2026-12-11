@@ -90,7 +90,11 @@ export async function previewTransfer(
 }
 
 /** Code PIN de confirmation : un essai incorrect compte comme à la connexion. */
-async function confirmPin(senderId: string, pin: string, ctx: RequestContext): Promise<void> {
+export async function confirmPin(
+  senderId: string,
+  pin: string,
+  ctx: RequestContext,
+): Promise<void> {
   const now = new Date();
   const sender = await prisma().account.findUnique({ where: { id: senderId } });
   if (!sender?.pinHash) throw AppError.unauthorized();

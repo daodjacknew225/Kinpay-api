@@ -316,13 +316,20 @@ export const LEDGER_TRANSACTION_TYPE_LABELS: Record<LedgerTransactionType, strin
 };
 
 /** Comptes internes de KinPay, un par devise. */
-export const INTERNAL_WALLET_KINDS = ['TREASURY', 'FEES', 'COMMISSIONS', 'ADJUSTMENTS'] as const;
+export const INTERNAL_WALLET_KINDS = [
+  'TREASURY',
+  'FEES',
+  'COMMISSIONS',
+  'ADJUSTMENTS',
+  'PAYMENT_PARTNER',
+] as const;
 export type InternalWalletKind = (typeof INTERNAL_WALLET_KINDS)[number];
 export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
   TREASURY: 'Trésorerie KinPay',
   FEES: 'Frais encaissés',
   COMMISSIONS: 'Commissions versées',
   ADJUSTMENTS: 'Ajustements',
+  PAYMENT_PARTNER: 'Fonds chez le partenaire (SasPay)',
 };
 
 /** Sens d'un ajustement : crédit (le solde augmente) ou débit. */
@@ -350,6 +357,43 @@ export const MOBILE_MONEY_OPERATOR_LABELS: Record<MobileMoneyOperator, string> =
   ORANGE_MONEY: 'Orange Money',
   AIRTEL_MONEY: 'Airtel Money',
   AFRICELL_MONEY: 'Afrimoney',
+};
+
+/** Opérateurs pris en charge par le partenaire de paiement SasPay en RDC (D45). */
+export const PARTNER_OPERATORS = ['MPESA', 'ORANGE_MONEY', 'AIRTEL_MONEY'] as const;
+export type PartnerOperator = (typeof PARTNER_OPERATORS)[number];
+
+/** Devise des opérations mobile money par le partenaire : SasPay ne propose que le CDF en RDC. */
+export const PARTNER_CURRENCY = 'CDF';
+
+/**
+ * Opérateur probable d'un numéro congolais (E.164), d'après son préfixe : 81-83 Vodacom (M-Pesa),
+ * 80, 84, 85, 89 Orange, 97-99 Airtel, 90-91 Africell. Le titulaire peut toujours le corriger.
+ */
+export function operatorFromPhone(phone: string): MobileMoneyOperator | null {
+  const prefix = /^\+243(\d{2})/.exec(phone)?.[1];
+  if (!prefix) return null;
+  if (['81', '82', '83'].includes(prefix)) return 'MPESA';
+  if (['80', '84', '85', '89'].includes(prefix)) return 'ORANGE_MONEY';
+  if (['97', '98', '99'].includes(prefix)) return 'AIRTEL_MONEY';
+  if (['90', '91'].includes(prefix)) return 'AFRICELL_MONEY';
+  return null;
+}
+
+/** Opération mobile money par le partenaire (D45) : encaissement ou retrait. */
+export const MOBILE_MONEY_DIRECTIONS = ['DEPOSIT', 'WITHDRAWAL'] as const;
+export type MobileMoneyDirection = (typeof MOBILE_MONEY_DIRECTIONS)[number];
+export const MOBILE_MONEY_DIRECTION_LABELS: Record<MobileMoneyDirection, string> = {
+  DEPOSIT: 'Dépôt mobile money',
+  WITHDRAWAL: 'Retrait mobile money',
+};
+
+export const MOBILE_MONEY_STATUSES = ['PENDING', 'SUCCESS', 'FAILED'] as const;
+export type MobileMoneyStatus = (typeof MOBILE_MONEY_STATUSES)[number];
+export const MOBILE_MONEY_STATUS_LABELS: Record<MobileMoneyStatus, string> = {
+  PENDING: 'En attente',
+  SUCCESS: 'Réussie',
+  FAILED: 'Échouée',
 };
 
 /** Sens d'une opération d'argent : « Ajouter de l'argent » ou « Faire un retrait » (D42). */

@@ -554,7 +554,7 @@ export async function feeQuote(q: FeeQuoteQuery): Promise<FeeQuoteDto> {
 }
 
 /** Début du jour en cours à Kinshasa. */
-const kinshasaToday = () =>
+export const kinshasaToday = () =>
   kinshasaDayStart(new Date(Date.now() + 3_600_000).toISOString().slice(0, 10));
 
 /** Début du mois en cours à Kinshasa. */

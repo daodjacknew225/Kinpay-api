@@ -1584,6 +1584,170 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/transactions/mobile-money:
+    get:
+      tags:
+        - Transactions
+      summary: Opérations mobile money par SasPay (D45)
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/MobileMoneyStatus'
+        - name: direction
+          in: query
+          schema:
+            $ref: '#/components/schemas/MobileMoneyDirection'
+        - name: accountId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Opérations, les plus récentes d'abord
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperationList'
+  /admin/transactions/mobile-money/availability:
+    get:
+      tags:
+        - Transactions
+      summary: Mode « Via SasPay » disponible ? (D45)
+      x-permission: TRANSACTIONS:VIEW
+      responses:
+        '200':
+          description: Disponibilité
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyAvailability'
+  /admin/transactions/mobile-money/{id}:
+    get:
+      tags:
+        - Transactions
+      summary: Détail d'une opération mobile money (revérifiée auprès de SasPay si elle est en attente)
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Opération
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMobileMoneyOperation'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/mobile-money/deposits:
+    post:
+      tags:
+        - Transactions
+      summary: Dépôt mobile money « Via SasPay » pour un client ou un marchand (D45)
+      description: >-
+        Comme l'ajout d'argent de l'espace client : demande poussée sur le téléphone, compte crédité à
+        la confirmation. Agent : MOBILE_MONEY_ACCOUNT_TYPE.
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminMobileMoneyInput'
+      responses:
+        '201':
+          description: Opération créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMobileMoneyOperation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/mobile-money/withdrawals:
+    post:
+      tags:
+        - Transactions
+      summary: Retrait mobile money « Via SasPay » pour un client ou un marchand (D45)
+      description: >-
+        Compte débité tout de suite (montant + frais), puis payé par le partenaire ; remboursé
+        automatiquement en cas d'échec.
+      x-permission: TRANSACTIONS:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminMobileMoneyInput'
+      responses:
+        '201':
+          description: Opération créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMobileMoneyOperation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /webhooks/saspay:
+    post:
+      tags:
+        - Public
+      summary: Notification du partenaire de paiement SasPay (D45)
+      description: >-
+        Corps brut signé (X-Webhook-Signature = HMAC-SHA256 hexadécimal de « X-Webhook-Timestamp.corps »
+        avec SASPAY_WEBHOOK_SECRET, horodatage à moins de 5 minutes). Répond toujours 200 ; seule une
+        notification signée d'une opération connue agit, après revérification du statut auprès de
+        SasPay. Événements suivis : transaction.success, transaction.failed, transaction.cancelled.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event:
+                  type: string
+                data:
+                  type: object
+      responses:
+        '200':
+          description: Reçue
+    get:
+      tags:
+        - Public
+      summary: Adresse du webhook en ligne (test d'accessibilité)
+      security: []
+      responses:
+        '200':
+          description: En ligne
   /admin/transactions/deposits:
     post:
       tags:
@@ -2129,6 +2293,154 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /me/mobile-money/availability:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — mobile money disponible ? (D45)
+      description: >-
+        Désactivé sans clé SasPay, ou sur l'API réelle hors production sans les garde-fous (montant
+        maximum, numéros autorisés). Seuls le CDF et M-Pesa, Orange Money et Airtel Money sont pris en
+        charge par le partenaire.
+      responses:
+        '200':
+          description: Disponibilité
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyAvailability'
+  /me/mobile-money/quote:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — frais KinPay d'un ajout d'argent ou d'un envoi vers mobile money (D45)
+      parameters:
+        - name: direction
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/MobileMoneyDirection'
+        - name: currency
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - name: amount
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Decimal'
+      responses:
+        '200':
+          description: Frais et montant crédité ou débité
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeQuote'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /me/mobile-money/deposits:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — ajouter de l'argent depuis son mobile money (D45)
+      description: >-
+        La demande de paiement est poussée sur le téléphone ; le compte est crédité (montant − frais de
+        la grille « Dépôt par mobile money ») quand le partenaire confirme le paiement. Rien n'est écrit
+        au grand livre avant. Suivre l'opération avec GET /me/mobile-money/operations/{id} ; si
+        `checkoutUrl` est renseigné, ouvrir cette page de paiement. Même clé → même opération.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceMobileMoneyDepositInput'
+      responses:
+        '201':
+          description: Opération créée (en attente, ou échouée si le partenaire l'a refusée)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '400':
+          description: Devise (MOBILE_MONEY_CURRENCY_UNSUPPORTED) ou opérateur (MOBILE_MONEY_OPERATOR_UNSUPPORTED) non pris en charge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Plafonds KYC, garde-fous de test (MOBILE_MONEY_TEST_RESTRICTED), frais ≥ montant, clé réutilisée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Mobile money indisponible (MOBILE_MONEY_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/mobile-money/withdrawals:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — envoyer vers un numéro mobile money, confirmé par le code PIN (D45)
+      description: >-
+        Le compte est débité tout de suite du montant plus les frais (grille « Retrait vers mobile
+        money »), puis le partenaire paie le numéro. En cas d'échec, l'écriture est contre-passée et le
+        client remboursé automatiquement. Un retrait sans réponse n'est jamais remboursé d'office.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceMobileMoneyWithdrawalInput'
+      responses:
+        '201':
+          description: Opération créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '400':
+          description: Code PIN incorrect ou bloqué, devise ou opérateur non pris en charge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Solde insuffisant, plafonds KYC, garde-fous de test, clé réutilisée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Mobile money indisponible (MOBILE_MONEY_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/mobile-money/operations/{id}:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — suivi d'une opération mobile money (revérifiée si elle est en attente)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Opération
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '404':
+          $ref: '#/components/responses/Error'
   /me/recipients:
     get:
       tags:
@@ -4413,7 +4725,7 @@ components:
       enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
     InternalWalletKind:
       type: string
-      enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS]
+      enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS, PAYMENT_PARTNER]
     LedgerAmount:
       type: string
       description: Montant positif en chaîne (« 150000 », « 12.50 ») ; espaces et virgule acceptés en entrée ; décimales limitées à celles de la devise
@@ -5028,6 +5340,184 @@ components:
               default: false
             idempotencyKey:
               $ref: '#/components/schemas/IdempotencyKey'
+    MobileMoneyDirection:
+      type: string
+      enum: [DEPOSIT, WITHDRAWAL]
+    MobileMoneyStatus:
+      type: string
+      enum: [PENDING, SUCCESS, FAILED]
+    PartnerOperator:
+      type: string
+      enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY]
+    MobileMoneyAvailability:
+      type: object
+      required: [enabled, currency, operators, testMaxAmount]
+      properties:
+        enabled:
+          type: boolean
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        operators:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartnerOperator'
+        testMaxAmount:
+          $ref: '#/components/schemas/NullableDecimal'
+    SpaceMobileMoneyDepositInput:
+      type: object
+      required: [currency, amount, operator, phone, idempotencyKey]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        operator:
+          $ref: '#/components/schemas/PartnerOperator'
+        phone:
+          type: string
+          description: Numéro mobile money (E.164 ou format local)
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    SpaceMobileMoneyWithdrawalInput:
+      allOf:
+        - $ref: '#/components/schemas/SpaceMobileMoneyDepositInput'
+        - type: object
+          required: [pin]
+          properties:
+            pin:
+              $ref: '#/components/schemas/Pin'
+            note:
+              type: string
+              maxLength: 500
+    AdminMobileMoneyInput:
+      type: object
+      required: [accountId, currency, amount, operator, phone, idempotencyKey]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        operator:
+          $ref: '#/components/schemas/PartnerOperator'
+        phone:
+          type: string
+        reason:
+          type: string
+          maxLength: 500
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    MobileMoneyOperation:
+      type: object
+      required:
+        [
+          id,
+          direction,
+          status,
+          currency,
+          amount,
+          fee,
+          accountAmount,
+          operator,
+          phone,
+          checkoutUrl,
+          failureReason,
+          note,
+          transactionId,
+          transactionRef,
+          createdAt,
+          completedAt,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        direction:
+          $ref: '#/components/schemas/MobileMoneyDirection'
+        status:
+          $ref: '#/components/schemas/MobileMoneyStatus'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        accountAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Dépôt — montant crédité ; retrait — montant débité
+        operator:
+          $ref: '#/components/schemas/MobileMoneyOperator'
+        phone:
+          type: string
+        checkoutUrl:
+          type: string
+          nullable: true
+          description: Page de paiement à ouvrir (opération en attente, selon l'opérateur)
+        failureReason:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        transactionId:
+          type: string
+          nullable: true
+        transactionRef:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+    AdminMobileMoneyOperation:
+      allOf:
+        - $ref: '#/components/schemas/MobileMoneyOperation'
+        - type: object
+          required: [account, providerId, providerRef, providerFee, createdBy]
+          properties:
+            account:
+              type: object
+              required: [id, name, type, phone]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                type:
+                  $ref: '#/components/schemas/AccountType'
+                phone:
+                  type: string
+            providerId:
+              type: string
+              nullable: true
+            providerRef:
+              type: string
+              nullable: true
+            providerFee:
+              $ref: '#/components/schemas/NullableDecimal'
+            createdBy:
+              type: string
+              nullable: true
+    MobileMoneyOperationList:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMobileMoneyOperation'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
     TransferPreview:
       type: object
       required: [recipient, currency, amount, fee, total, saved]
