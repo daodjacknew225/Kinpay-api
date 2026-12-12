@@ -441,3 +441,11 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Console : `GET /settings/partner-countries`, `PATCH /settings/partner-countries/:code` (activer), `PUT /settings/partner-countries/:code/fees`, `POST /settings/partner-currencies/:code/rate`.
 - Recette : la liste de numéros `SASPAY_TEST_ALLOWED_PHONES` devient **facultative** (vide = tous les numéros) ; les plafonds restent (`SASPAY_TEST_MAX_AMOUNT` en CDF, `SASPAY_TEST_MAX_AMOUNT_USD` en USD, appliqués au montant côté portefeuille).
 - Migration `20261211200000_paiement_pays`.
+
+## D48 — Cours automatiques (marché ± marge)
+
+- Demande du porteur du projet (12/12/2026) : ne plus saisir les cours à la main. Choix validés : mise à jour **automatique chaque jour**, **une seule marge** pour toutes les devises, **2 %** par défaut, le **dollar** compris.
+- Source : ExchangeRate-API (le fournisseur déjà utilisé pour « Utiliser ce taux », D28), **un seul appel** (base CDF) pour toutes les devises. Achat = marché × (1 − marge), vente = marché × (1 + marge), 6 décimales. Devises : monnaies actives (USD) et devises des pays du mobile money (D47).
+- Vérification toutes les 6 h (première une minute après le démarrage) ; une ligne d'historique (source API) n'est ajoutée que si le cours change, avec une entrée au journal d'audit par mise à jour. Fournisseur injoignable : les derniers cours restent en vigueur, l'échec est affiché dans la console, avec une alerte après 3 jours sans mise à jour.
+- Console : activer / désactiver, marge (0 à 20 %), « Mettre à jour maintenant » (`GET`/`PUT /settings/rate-automation`, `POST /settings/rate-automation/run`). Activés, un cours saisi à la main est remplacé à la mise à jour suivante : pour garder un cours manuel, désactiver les cours automatiques.
+- Réglages dans la table clé / valeur `parametres_site` (clés `rates.auto.*`, jamais exposées au site public) : pas de migration.

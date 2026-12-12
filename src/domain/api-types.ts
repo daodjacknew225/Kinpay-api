@@ -860,6 +860,24 @@ export interface MobileMoneyQuoteDto extends FeeQuoteDto {
   rate: string;
 }
 
+/**
+ * Console : cours automatiques (D48). Chaque jour, le cours du marché (ExchangeRate-API) de chaque
+ * devise, moins la marge à l'achat et plus la marge à la vente.
+ */
+export interface RateAutomationDto {
+  enabled: boolean;
+  /** Marge en %, appliquée de part et d'autre du cours du marché. */
+  margin: string;
+  /** Devises mises à jour : dollar et devises des pays du mobile money. */
+  currencies: string[];
+  /** Dernière mise à jour réussie (null : jamais). */
+  lastRunAt: string | null;
+  /** Échec de la dernière tentative (null : elle a réussi). */
+  lastError: string | null;
+  /** Activés mais sans mise à jour réussie depuis plus de 3 jours. */
+  stale: boolean;
+}
+
 /** Console : pays du partenaire, avec son taux et ses grilles de frais (D47). */
 export interface PartnerCountryDto {
   code: string;

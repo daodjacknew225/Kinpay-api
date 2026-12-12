@@ -712,6 +712,54 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/settings/rate-automation:
+    get:
+      tags:
+        - Paramètres
+      summary: Cours automatiques (D48) — marché ± marge, dernière mise à jour
+      x-permission: CURRENCIES:VIEW
+      responses:
+        '200':
+          description: Réglages et état
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateAutomation'
+    put:
+      tags:
+        - Paramètres
+      summary: Active ou désactive les cours automatiques, change la marge ; activés, mise à jour immédiate
+      x-permission: CURRENCIES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateAutomationInput'
+      responses:
+        '200':
+          description: Réglages enregistrés et état
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateAutomation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/settings/rate-automation/run:
+    post:
+      tags:
+        - Paramètres
+      summary: Met à jour les cours depuis le marché maintenant (D48)
+      x-permission: CURRENCIES:EDIT
+      responses:
+        '200':
+          description: Cours mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateAutomation'
+        '502':
+          description: Fournisseur de taux injoignable (MARKET_RATE_UNAVAILABLE)
   /admin/settings/partner-countries:
     get:
       tags:
@@ -5218,6 +5266,42 @@ components:
               description: Frais dans la devise du pays
             rate:
               $ref: '#/components/schemas/Decimal'
+    RateAutomation:
+      type: object
+      description: Cours automatiques (D48) — chaque jour, cours du marché moins la marge à l'achat, plus la marge à la vente
+      required: [enabled, margin, currencies, lastRunAt, lastError, stale]
+      properties:
+        enabled:
+          type: boolean
+        margin:
+          type: string
+          description: Marge en %
+          example: '2'
+        currencies:
+          type: array
+          description: Devises mises à jour (dollar et devises des pays du mobile money)
+          items:
+            type: string
+        lastRunAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+        stale:
+          type: boolean
+          description: Activés mais sans mise à jour réussie depuis plus de 3 jours
+    RateAutomationInput:
+      type: object
+      required: [enabled, margin]
+      properties:
+        enabled:
+          type: boolean
+        margin:
+          type: string
+          description: Entre 0 et 20 %, 2 décimales au plus
+          example: '2'
     PartnerCountryFee:
       type: object
       required: [tiers, updatedAt, updatedBy]

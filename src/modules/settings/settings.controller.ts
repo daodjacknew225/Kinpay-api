@@ -2,6 +2,7 @@ import {
   createCurrencySchema,
   createExchangeRateSchema,
   currencyCodeSchema,
+  rateAutomationSchema,
   updateCurrencySchema,
   updateFeesSchema,
   updateLimitsSchema,
@@ -10,6 +11,7 @@ import {
 import type { Request, Response } from 'express';
 import { AppError } from '../../lib/app-error';
 import { currentAdmin, param, parse, requestContext } from '../../lib/request';
+import * as automation from './rate-automation.service';
 import * as service from './settings.service';
 
 export async function get(req: Request, res: Response): Promise<void> {
@@ -85,4 +87,22 @@ export async function updateModule(req: Request, res: Response): Promise<void> {
   const { enabled } = parse(updateModuleSchema, req.body);
   await service.setModuleEnabled(param(req, 'key'), enabled, requestContext(req));
   res.status(204).end();
+}
+
+// ── Cours automatiques (D48) ──
+
+export async function rateAutomation(_req: Request, res: Response): Promise<void> {
+  res.json(await automation.getAutomation());
+}
+
+export async function updateRateAutomation(req: Request, res: Response): Promise<void> {
+  res.json(
+    await automation.updateAutomation(parse(rateAutomationSchema, req.body), requestContext(req)),
+  );
+}
+
+/** POST /admin/settings/rate-automation/run — « Mettre à jour maintenant ». */
+export async function runRateAutomation(req: Request, res: Response): Promise<void> {
+  await automation.runRateUpdate(requestContext(req));
+  res.json(await automation.getAutomation());
 }

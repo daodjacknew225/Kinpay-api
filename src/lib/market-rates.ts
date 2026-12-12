@@ -85,6 +85,23 @@ export async function marketRate(base: string, quote: string): Promise<MarketRat
   };
 }
 
+/**
+ * Cours moyens de toutes les devises en `quote`, en un seul appel (D48) : « 1 XOF = 4,8 CDF ».
+ * Le fournisseur donne « 1 quote = r devise » : on prend l'inverse.
+ */
+export async function marketRatesInto(
+  quote: string,
+): Promise<{ rates: Record<string, number>; providerUpdatedAt: string }> {
+  const data = await fetchRates(quote);
+  const rates: Record<string, number> = {};
+  for (const [code, value] of Object.entries(data.rates)) {
+    if (code !== quote && typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      rates[code] = 1 / value;
+    }
+  }
+  return { rates, providerUpdatedAt: data.providerUpdatedAt };
+}
+
 // ── Cryptomonnaies (D31) ──────────────────────────────────────
 // CoinGecko (accès public sans clé) donne le cours en USD, pas en CDF : on le multiplie par
 // le cours USD → CDF d'ExchangeRate-API. Le symbole (« USDT ») est rattaché à la crypto

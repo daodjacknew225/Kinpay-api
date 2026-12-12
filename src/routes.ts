@@ -122,6 +122,22 @@ export function apiRoutes(): Router {
   admin.put('/settings/fees', requirePermission('FEES', 'EDIT'), settings.updateFees);
   admin.put('/settings/limits', requirePermission('FEES', 'EDIT'), settings.updateLimits);
   admin.put('/settings/modules/:key', requirePermission('MODULES', 'EDIT'), settings.updateModule);
+  // Cours automatiques (D48) : marché ± marge, chaque jour
+  admin.get(
+    '/settings/rate-automation',
+    requirePermission('CURRENCIES', 'VIEW'),
+    settings.rateAutomation,
+  );
+  admin.put(
+    '/settings/rate-automation',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.updateRateAutomation,
+  );
+  admin.post(
+    '/settings/rate-automation/run',
+    requirePermission('CURRENCIES', 'EDIT'),
+    settings.runRateAutomation,
+  );
   // Mobile money hors RDC (D47) : pays, taux de leur devise, grilles de frais par pays
   admin.get(
     '/settings/partner-countries',

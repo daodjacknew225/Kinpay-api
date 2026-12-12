@@ -83,6 +83,8 @@ export const AUDIT_ACTIONS = {
   CURRENCY_UPDATED: { type: 'SETTINGS', label: 'Devise modifiée' },
   CURRENCY_TOGGLED: { type: 'SETTINGS', label: 'Devise activée ou désactivée' },
   EXCHANGE_RATE_UPDATED: { type: 'SETTINGS', label: 'Taux modifié' },
+  EXCHANGE_RATES_AUTO_UPDATED: { type: 'SETTINGS', label: 'Cours mis à jour automatiquement' },
+  RATE_AUTOMATION_UPDATED: { type: 'SETTINGS', label: 'Cours automatiques modifiés' },
   FEES_UPDATED: { type: 'SETTINGS', label: 'Frais modifiés' },
   LIMITS_UPDATED: { type: 'SETTINGS', label: 'Plafonds modifiés' },
   MODULE_TOGGLED: { type: 'SETTINGS', label: 'Module modifié' },

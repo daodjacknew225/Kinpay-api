@@ -263,3 +263,18 @@ export const partnerCurrencyRateSchema = z
     message: "Le taux d'achat doit être inférieur ou égal au taux de vente.",
   });
 export type PartnerCurrencyRateInput = z.infer<typeof partnerCurrencyRateSchema>;
+
+// ── Cours automatiques (D48) ──────────────────────────────────
+
+/** Marge appliquée de part et d'autre du cours du marché : entre 0 et 20 %. */
+export const MAX_RATE_MARGIN = 20;
+const MARGIN_MESSAGE = `Marge invalide : entre 0 et ${MAX_RATE_MARGIN} %, 2 décimales au plus.`;
+
+export const rateAutomationSchema = z.object({
+  enabled: z.boolean({ error: 'Indiquez si les cours automatiques sont activés.' }),
+  margin: decimal(PERCENT, MARGIN_MESSAGE).refine(
+    (v) => Number(v) <= MAX_RATE_MARGIN,
+    MARGIN_MESSAGE,
+  ),
+});
+export type RateAutomationInput = z.infer<typeof rateAutomationSchema>;
