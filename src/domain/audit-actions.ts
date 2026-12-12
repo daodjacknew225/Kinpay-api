@@ -86,6 +86,8 @@ export const AUDIT_ACTIONS = {
   FEES_UPDATED: { type: 'SETTINGS', label: 'Frais modifiés' },
   LIMITS_UPDATED: { type: 'SETTINGS', label: 'Plafonds modifiés' },
   MODULE_TOGGLED: { type: 'SETTINGS', label: 'Module modifié' },
+  // Mobile money hors RDC (D47)
+  PARTNER_COUNTRY_UPDATED: { type: 'SETTINGS', label: 'Pays mobile money modifié' },
 } as const satisfies Record<string, { type: AuditType; label: string }>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

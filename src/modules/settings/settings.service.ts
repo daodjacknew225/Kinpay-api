@@ -63,7 +63,7 @@ function sameAmount(a: string | null, b: string | null): boolean {
 }
 
 /** Devise d'une grille (frais, plafonds) : symbole et décimales pour le journal et les contrôles. */
-interface GridCurrency {
+export interface GridCurrency {
   code: CurrencyCode;
   symbol: string;
   decimals: number;
@@ -79,7 +79,7 @@ function fractionDigits(value: string): number {
 }
 
 /** Refuse un montant plus précis que la devise (2 décimales pour CDF, 8 pour BTC ; D31). */
-function assertDecimals(c: GridCurrency, values: (string | null)[]): void {
+export function assertDecimals(c: GridCurrency, values: (string | null)[]): void {
   if (values.some((v) => v !== null && fractionDigits(v) > c.decimals)) {
     const limit =
       c.decimals === 0
@@ -89,7 +89,7 @@ function assertDecimals(c: GridCurrency, values: (string | null)[]): void {
   }
 }
 const percent = (v: string | null) => (v === null ? '—' : `${formatNumber(Number(v))} %`);
-const rate = (v: string) =>
+export const rate = (v: string) =>
   new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 }).format(Number(v));
 
 /** « Fixe : — → 500 FC · Minimum : 0 FC → 100 FC » (seulement les champs modifiés). */
@@ -108,7 +108,7 @@ function describeChanges(
 }
 
 /** Noms des auteurs des modifications (les tables de paramètres ne gardent que l'identifiant). */
-async function authorNames(db: Db, ids: (string | null)[]): Promise<Map<string, string>> {
+export async function authorNames(db: Db, ids: (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => !!id))];
   if (unique.length === 0) return new Map();
   const admins = await db.admin.findMany({
@@ -557,7 +557,7 @@ export async function createExchangeRate(
 // ── Frais ─────────────────────────────────────────────────────
 
 /** Plages identiques (seuil, type, valeur) ? « 500 » = « 500.00 ». */
-function sameTiers(a: FeeTierDto[], b: FeeTierDto[]): boolean {
+export function sameTiers(a: FeeTierDto[], b: FeeTierDto[]): boolean {
   return (
     a.length === b.length &&
     a.every(
@@ -568,7 +568,7 @@ function sameTiers(a: FeeTierDto[], b: FeeTierDto[]): boolean {
 }
 
 /** « 0 : 500 FC · dès 10 000 FC : 1,5 % », ou « à définir ». */
-function describeTiers(tiers: FeeTierDto[], c: GridCurrency): string {
+export function describeTiers(tiers: FeeTierDto[], c: GridCurrency): string {
   if (tiers.length === 0) return 'à définir';
   return tiers
     .map((t) => {

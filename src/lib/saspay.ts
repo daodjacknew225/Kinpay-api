@@ -37,7 +37,10 @@ export interface PartnerConfig {
   secretKey: string;
   /** API réelle (argent réel), par opposition au sandbox. */
   live: boolean;
-  /** Garde-fous hors production : montant maximum, numéros autorisés (null = pas de limite). */
+  /**
+   * Garde-fous hors production : montant maximum (CDF), et numéros autorisés si une liste est
+   * donnée (null = tous les numéros).
+   */
   maxAmount: number | null;
   allowedPhones: string[] | null;
   /**
@@ -52,7 +55,7 @@ let warned = false;
 
 /**
  * Configuration du partenaire, ou null si le mobile money est désactivé : pas de clé, ou API réelle
- * hors production sans les deux garde-fous (montant maximum et numéros autorisés).
+ * hors production sans montant maximum. La liste de numéros autorisés est facultative.
  */
 export function partnerConfig(): PartnerConfig | null {
   const e = env();
@@ -62,11 +65,11 @@ export function partnerConfig(): PartnerConfig | null {
     .map((p) => p.trim())
     .filter(Boolean);
   const guarded = e.APP_ENV !== 'production' && live;
-  if (guarded && (!e.SASPAY_TEST_MAX_AMOUNT || !phones?.length)) {
+  if (guarded && !e.SASPAY_TEST_MAX_AMOUNT) {
     if (!warned) {
       warned = true;
       logger.warn(
-        'Mobile money désactivé : API SasPay réelle hors production sans SASPAY_TEST_MAX_AMOUNT et SASPAY_TEST_ALLOWED_PHONES.',
+        'Mobile money désactivé : API SasPay réelle hors production sans SASPAY_TEST_MAX_AMOUNT.',
       );
     }
     return null;
@@ -76,7 +79,7 @@ export function partnerConfig(): PartnerConfig | null {
     secretKey: e.SASPAY_SECRET_KEY,
     live,
     maxAmount: guarded ? (e.SASPAY_TEST_MAX_AMOUNT ?? null) : null,
-    allowedPhones: guarded ? (phones ?? null) : null,
+    allowedPhones: guarded && phones?.length ? phones : null,
     hosted: !guarded || !!e.SASPAY_TEST_MAX_AMOUNT_USD,
     maxAmountUsd: guarded ? (e.SASPAY_TEST_MAX_AMOUNT_USD ?? null) : null,
   };

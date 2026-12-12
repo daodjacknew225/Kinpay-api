@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import {
+  HOME_COUNTRY,
   HOSTED_METHODS,
   MOBILE_MONEY_DIRECTIONS,
   MOBILE_MONEY_OPERATORS,
   MOBILE_MONEY_STATUSES,
   PARTNER_METHODS,
+  partnerCountry,
 } from '../enums';
+import { normalizePhone } from '../format';
 import { phoneSchema } from './accounts';
 import { pageSchema, pageSizeSchema, uuidSchema } from './common';
 import { pinSchema } from './space';
@@ -13,6 +16,43 @@ import { currencySchema, idempotencyKeySchema, ledgerAmountSchema } from './tran
 
 /** Opérateur choisi ; un opérateur que le partenaire ne prend pas en charge est refusé par l'API. */
 const operatorSchema = z.enum(MOBILE_MONEY_OPERATORS, { error: 'Choisissez l’opérateur.' });
+
+/** Pays du numéro mobile money (D47) : RDC par défaut. */
+const countrySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine((c) => !!partnerCountry(c), 'Pays non couvert par le mobile money.')
+  .default(HOME_COUNTRY);
+
+/** Réseau du partenaire (ex. orange_ci) ; en RDC, l'opérateur suffit. */
+const networkSchema = z.string().trim().min(1).max(30).optional();
+
+/**
+ * Numéro mobile money : RDC = numéro congolais ; autre pays = format international avec
+ * l'indicatif du pays choisi (+225…).
+ */
+function checkCountryPhone(v: { country: string; phone: string }, ctx: z.RefinementCtx): void {
+  if (v.country === HOME_COUNTRY) {
+    if (!/^\+243[89]\d{8}$/.test(v.phone)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['phone'],
+        message:
+          'Numéro invalide : 9 chiffres après +243, commençant par 8 ou 9 (ex. +243 81 234 5678).',
+      });
+    }
+    return;
+  }
+  const dial = partnerCountry(v.country)?.dialCode ?? '';
+  if (!v.phone.startsWith(dial) || !/^\+\d{8,15}$/.test(v.phone)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['phone'],
+      message: `Numéro invalide : format international avec l’indicatif du pays (${dial}…).`,
+    });
+  }
+}
 
 const optionalNote = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
@@ -24,26 +64,36 @@ export const mobileMoneyQuoteQuerySchema = z.object({
   direction: z.enum(MOBILE_MONEY_DIRECTIONS),
   /** Moyen de paiement (D46) : mobile money par défaut. */
   method: z.enum(PARTNER_METHODS).default('MOBILE_MONEY'),
+  /** Pays du numéro (D47) ; le montant est dans la devise de ce pays. */
+  country: countrySchema,
+  /** Devise du portefeuille crédité ou débité. */
   currency: currencySchema,
   amount: ledgerAmountSchema,
 });
 export type MobileMoneyQuoteQuery = z.infer<typeof mobileMoneyQuoteQuerySchema>;
 
-/** Espace client : « Ajouter de l'argent » depuis son mobile money (D45). */
-export const spaceMobileMoneyDepositSchema = z.object({
+/**
+ * Espace client : « Ajouter de l'argent » depuis son mobile money (D45). Hors RDC (D47) : montant
+ * dans la devise du pays, `currency` = portefeuille crédité ; réseau du partenaire obligatoire.
+ */
+const spaceMobileMoneyFields = {
+  country: countrySchema,
+  network: networkSchema,
+  operator: operatorSchema.optional(),
   currency: currencySchema,
   amount: ledgerAmountSchema,
-  operator: operatorSchema,
-  phone: phoneSchema,
+  phone: z.string({ error: 'Le numéro de téléphone est obligatoire.' }).transform(normalizePhone),
   idempotencyKey: idempotencyKeySchema,
-});
+};
+export const spaceMobileMoneyDepositSchema = z
+  .object(spaceMobileMoneyFields)
+  .superRefine(checkCountryPhone);
 export type SpaceMobileMoneyDepositInput = z.infer<typeof spaceMobileMoneyDepositSchema>;
 
 /** Espace client : « Vers mobile money », confirmé par le code PIN (D45). */
-export const spaceMobileMoneyWithdrawalSchema = spaceMobileMoneyDepositSchema.extend({
-  pin: pinSchema,
-  note: optionalNote,
-});
+export const spaceMobileMoneyWithdrawalSchema = z
+  .object({ ...spaceMobileMoneyFields, pin: pinSchema, note: optionalNote })
+  .superRefine(checkCountryPhone);
 export type SpaceMobileMoneyWithdrawalInput = z.infer<typeof spaceMobileMoneyWithdrawalSchema>;
 
 /**

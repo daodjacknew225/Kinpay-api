@@ -431,3 +431,13 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Recette (API réelle) : carte et crypto ouvertes seulement avec un plafond en dollars (`SASPAY_TEST_MAX_AMOUNT_USD`), et seulement pour les comptes dont le numéro est dans `SASPAY_TEST_ALLOWED_PHONES`.
 - Table `operations_mobile_money` : colonne `moyen`, opérateur et numéro facultatifs, `lien_retour`. Migration `20261211170820_paiement_carte_crypto`.
 - Pas encore : remboursement ou contestation d'un paiement par carte (à suivre chez SasPay) ; autres pays.
+
+## D47 — Mobile money dans les autres pays SasPay
+
+- Demande du porteur du projet (12/12/2026) : choisir le **pays** dès la première étape d'« Ajouter de l'argent » et de « Vers mobile money ». Choix validés : les **18 pays** du catalogue SasPay ; dépôt **et** retrait ; le client choisit le portefeuille crédité ou débité (CDF ou USD) ; une grille de frais **par pays** ; les soldes SasPay restent séparés par pays.
+- Les montants du partenaire sont dans la **devise du pays** (XOF, XAF, GHS, KES…), le grand livre reste dans la devise du portefeuille : l'opération garde `montant`/`frais` côté portefeuille (limites KYC, écritures) et `montant_local`, `frais_local`, `devise_locale`, `taux` côté partenaire, avec `pays` (CD par défaut) et `reseau` (code SasPay, ex. `orange_ci`).
+- Taux : le **cours KinPay** saisi à la console (`taux_change` base = devise locale, cotation CDF, achat/vente). Dépôt : taux = achat(locale) / vente(portefeuille), crédit arrondi vers le bas ; retrait : taux = vente(locale) / achat(portefeuille), débit arrondi vers le haut. Montants étrangers entiers.
+- Un pays est proposé s'il est **actif** et que le **cours** de sa devise est saisi ; la RD Congo l'est toujours (grille de frais mobile money actuelle, en CDF). Les autres pays ont leur grille en devise locale (`frais_pays`, `plages_frais_pays`), vide = sans frais. Réseaux inactifs chez SasPay et virement bancaire nigérian exclus.
+- Console : `GET /settings/partner-countries`, `PATCH /settings/partner-countries/:code` (activer), `PUT /settings/partner-countries/:code/fees`, `POST /settings/partner-currencies/:code/rate`.
+- Recette : la liste de numéros `SASPAY_TEST_ALLOWED_PHONES` devient **facultative** (vide = tous les numéros) ; les plafonds restent (`SASPAY_TEST_MAX_AMOUNT` en CDF, `SASPAY_TEST_MAX_AMOUNT_USD` en USD, appliqués au montant côté portefeuille).
+- Migration `20261211200000_paiement_pays`.

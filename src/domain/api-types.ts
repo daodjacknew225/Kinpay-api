@@ -27,6 +27,7 @@ import type {
   MobileMoneyStatus,
   NfcChipStatus,
   PartnerMethod,
+  PartnerNetwork,
   PartnerOperator,
   NfcTransactionStatus,
   RateSource,
@@ -779,10 +780,24 @@ export interface SavedRecipientDto {
 // ─── Mobile money par le partenaire de paiement (D45) ──────────
 
 /** Disponibilité du mobile money par le partenaire, pour l'affichage des écrans. */
+/** Pays proposé au client pour le mobile money (D47) : RDC d'abord, puis les pays ouverts. */
+export interface MobileMoneyCountryDto {
+  code: string;
+  name: string;
+  /** Devise du pays : le montant payé ou envoyé est dans cette devise. */
+  currency: string;
+  dialCode: string;
+  networks: PartnerNetwork[];
+}
+
 export interface MobileMoneyAvailabilityDto {
   enabled: boolean;
-  /** Seule devise acceptée (CDF). */
+  /** Devise du mobile money en RDC (CDF). */
   currency: string;
+  /** Pays ouverts (D47), RDC en premier. */
+  countries: MobileMoneyCountryDto[];
+  /** Portefeuilles que le client peut créditer ou débiter (monnaies actives). */
+  walletCurrencies: string[];
   operators: PartnerOperator[];
   /** Garde-fous d'un environnement de test branché sur l'API réelle. */
   testMaxAmount: string | null;
@@ -807,9 +822,23 @@ export interface MobileMoneyOperationDto {
   fee: string;
   /** Dépôt : montant crédité (montant − frais) ; retrait : montant débité (montant + frais). */
   accountAmount: string;
-  /** Mobile money seulement. */
+  /** Mobile money seulement (opérateur : RDC seulement). */
   operator: MobileMoneyOperator | null;
   phone: string | null;
+  /** Pays du numéro (D47) ; carte et crypto : CD. */
+  country: string;
+  /** Réseau du partenaire et son nom (ex. orange_ci, « Orange Money ») ; null : carte, crypto. */
+  network: string | null;
+  networkName: string | null;
+  /**
+   * Côté pays (D47) : devise, montant payé ou envoyé et frais dans cette devise ; taux appliqué
+   * (1 unité de la devise du pays = `rate` unités de `currency`). Même devise : rate = « 1 ».
+   * `currency`, `amount`, `fee`, `accountAmount` restent dans la devise du portefeuille.
+   */
+  localCurrency: string;
+  localAmount: string;
+  localFee: string;
+  rate: string;
   /** Page de paiement à ouvrir (carte, crypto, ou opérateur qui ne pousse pas la demande). */
   checkoutUrl: string | null;
   failureReason: string | null;
@@ -819,6 +848,42 @@ export interface MobileMoneyOperationDto {
   transactionRef: string | null;
   createdAt: string;
   completedAt: string | null;
+}
+
+/** Frais et conversion d'une opération mobile money avant confirmation (D45, D47). */
+export interface MobileMoneyQuoteDto extends FeeQuoteDto {
+  /** Devise du portefeuille (frais et montant du compte ci-dessus). */
+  currency: string;
+  localCurrency: string;
+  /** Frais dans la devise du pays. */
+  localFee: string;
+  rate: string;
+}
+
+/** Console : pays du partenaire, avec son taux et ses grilles de frais (D47). */
+export interface PartnerCountryDto {
+  code: string;
+  name: string;
+  currency: string;
+  dialCode: string;
+  networks: PartnerNetwork[];
+  /** RDC : toujours actif, frais de la grille « Mobile money », pas de taux. */
+  home: boolean;
+  isActive: boolean;
+  /** Taux « 1 devise du pays → CDF » (null : pas encore saisi ; RDC : null). */
+  rate: { buy: string; sell: string; updatedAt: string } | null;
+  fees: {
+    DEPOSIT: PartnerCountryFeeDto | null;
+    WITHDRAWAL: PartnerCountryFeeDto | null;
+  };
+  /** Proposé aux clients : actif et taux saisi. */
+  available: boolean;
+}
+
+export interface PartnerCountryFeeDto {
+  tiers: FeeTierDto[];
+  updatedAt: string;
+  updatedBy: string | null;
 }
 
 /** Vue console : avec le compte, le partenaire et l'auteur de la demande. */

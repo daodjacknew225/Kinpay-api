@@ -10,6 +10,7 @@ import {
   FEE_TIER_TYPES,
   KYC_LEVELS,
   MAX_FEE_TIERS,
+  MOBILE_MONEY_DIRECTIONS,
 } from '../enums';
 
 /** Normalise une saisie décimale : « 2 850,50 » → « 2850.50 » ; nombre → chaîne ; vide → null. */
@@ -161,6 +162,26 @@ export type FeeTierInput = z.infer<typeof feeTierSchema>;
  * Plages d'une opération : la première commence à 0, les seuils sont strictement croissants
  * (chaque plage s'arrête où commence la suivante). Liste vide = frais à définir.
  */
+function checkTiers(tiers: FeeTierInput[], ctx: z.RefinementCtx): void {
+  tiers.forEach((tier, index) => {
+    if (index === 0 && Number(tier.from) !== 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tiers', 0, 'from'],
+        message: 'La première plage commence à 0.',
+      });
+    }
+    const previous = tiers[index - 1];
+    if (previous && Number(tier.from) <= Number(previous.from)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tiers', index, 'from'],
+        message: 'Chaque seuil doit être supérieur au précédent.',
+      });
+    }
+  });
+}
+
 export const feeRowSchema = z
   .object({
     operation: z.enum(FEE_OPERATIONS, { error: 'Opération inconnue.' }),
@@ -168,25 +189,7 @@ export const feeRowSchema = z
     /** Qui paie les frais : modifiable seulement pour certaines opérations (Paiement NFC, D34). */
     payer: z.enum(FEE_PAYERS, { error: 'Payeur inconnu.' }).optional(),
   })
-  .superRefine((row, ctx) => {
-    row.tiers.forEach((tier, index) => {
-      if (index === 0 && Number(tier.from) !== 0) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['tiers', 0, 'from'],
-          message: 'La première plage commence à 0.',
-        });
-      }
-      const previous = row.tiers[index - 1];
-      if (previous && Number(tier.from) <= Number(previous.from)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['tiers', index, 'from'],
-          message: 'Chaque seuil doit être supérieur au précédent.',
-        });
-      }
-    });
-  });
+  .superRefine((row, ctx) => checkTiers(row.tiers, ctx));
 
 export const updateFeesSchema = z.object({
   currency: currencyCodeSchema,
@@ -235,3 +238,28 @@ export const updateModuleSchema = z.object({
   enabled: z.boolean({ error: 'Indiquez si le module est activé.' }),
 });
 export type UpdateModuleInput = z.infer<typeof updateModuleSchema>;
+
+// ── Mobile money hors RDC (D47) ───────────────────────────────
+
+export const updatePartnerCountrySchema = z.object({
+  isActive: z.boolean({ error: 'Indiquez si le pays est actif.' }),
+});
+export type UpdatePartnerCountryInput = z.infer<typeof updatePartnerCountrySchema>;
+
+/** Grille de frais d'un pays (dépôt ou retrait), montants dans la devise du pays. */
+export const partnerCountryFeesSchema = z
+  .object({
+    direction: z.enum(MOBILE_MONEY_DIRECTIONS, { error: 'Sens inconnu (dépôt ou retrait).' }),
+    tiers: z.array(feeTierSchema).max(MAX_FEE_TIERS, `${MAX_FEE_TIERS} plages au plus.`),
+  })
+  .superRefine((row, ctx) => checkTiers(row.tiers, ctx));
+export type PartnerCountryFeesInput = z.infer<typeof partnerCountryFeesSchema>;
+
+/** Taux « 1 devise du pays → CDF » (achat ≤ vente), comme les devises des portefeuilles. */
+export const partnerCurrencyRateSchema = z
+  .object({ buy: rateSchema, sell: rateSchema })
+  .refine((v) => Number(v.buy) <= Number(v.sell), {
+    path: ['buy'],
+    message: "Le taux d'achat doit être inférieur ou égal au taux de vente.",
+  });
+export type PartnerCurrencyRateInput = z.infer<typeof partnerCurrencyRateSchema>;

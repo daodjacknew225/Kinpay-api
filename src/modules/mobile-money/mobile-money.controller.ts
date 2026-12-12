@@ -3,9 +3,12 @@ import {
   adminMobileMoneySchema,
   listMobileMoneyQuerySchema,
   mobileMoneyQuoteQuerySchema,
+  partnerCountryFeesSchema,
+  partnerCurrencyRateSchema,
   spaceHostedDepositSchema,
   spaceMobileMoneyDepositSchema,
   spaceMobileMoneyWithdrawalSchema,
+  updatePartnerCountrySchema,
 } from '../../domain';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/app-error';
@@ -15,6 +18,7 @@ import { validWebhookSignature } from '../../lib/saspay';
 import type { PartnerStatus } from '../../lib/saspay';
 import { confirmPin } from '../space/transfers.service';
 import * as service from './mobile-money.service';
+import * as countries from './partner-countries.service';
 
 function accountId(req: Request): string {
   if (!req.account) throw AppError.unauthorized();
@@ -23,8 +27,8 @@ function accountId(req: Request): string {
 
 // ── Espace client ──────────────────────────────────────────────
 
-export function availability(_req: Request, res: Response): void {
-  res.json(service.availability());
+export async function availability(_req: Request, res: Response): Promise<void> {
+  res.json(await service.availability());
 }
 
 export async function quote(req: Request, res: Response): Promise<void> {
@@ -146,4 +150,37 @@ export async function saspayWebhook(req: Request, res: Response): Promise<void> 
 /** GET/HEAD sur l'URL du webhook : confirme qu'elle est en ligne. */
 export function webhookAlive(_req: Request, res: Response): void {
   res.json({ status: 'ok' });
+}
+
+// ── Pays hors RDC (D47), dans les paramètres ───────────────────
+
+export async function partnerCountries(_req: Request, res: Response): Promise<void> {
+  res.json(await countries.listCountries());
+}
+
+export async function updatePartnerCountry(req: Request, res: Response): Promise<void> {
+  await countries.updateCountry(
+    param(req, 'code'),
+    parse(updatePartnerCountrySchema, req.body),
+    requestContext(req),
+  );
+  res.status(204).end();
+}
+
+export async function updatePartnerCountryFees(req: Request, res: Response): Promise<void> {
+  const changed = await countries.updateCountryFees(
+    param(req, 'code'),
+    parse(partnerCountryFeesSchema, req.body),
+    requestContext(req),
+  );
+  res.json({ changed: changed ? 1 : 0 });
+}
+
+export async function setPartnerCurrencyRate(req: Request, res: Response): Promise<void> {
+  await countries.setCurrencyRate(
+    param(req, 'code'),
+    parse(partnerCurrencyRateSchema, req.body),
+    requestContext(req),
+  );
+  res.status(204).end();
 }

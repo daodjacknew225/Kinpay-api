@@ -3,6 +3,7 @@ import type {
   AdminMobileMoneyOperationDto,
   LedgerCheckDto,
   MobileMoneyOperationDto,
+  PartnerCountryDto,
   MobileMoneyOperationListResponse,
   SpaceLoginResponse,
 } from '../src/domain';
@@ -224,7 +225,14 @@ describe('Mobile money par SasPay (D45)', () => {
       .get('/api/me/mobile-money/quote')
       .query({ direction: 'DEPOSIT', currency: 'CDF', amount: '10000' })
       .set(grace.auth);
-    expect(quote.body).toEqual({ fee: '100', accountAmount: '9900' });
+    expect(quote.body).toEqual({
+      fee: '100',
+      accountAmount: '9900',
+      currency: 'CDF',
+      localCurrency: 'CDF',
+      localFee: '100',
+      rate: '1',
+    });
 
     const res = await deposit(grace.auth, grace.account.phone);
     expect(res.status).toBe(201);
@@ -416,8 +424,13 @@ describe('Mobile money par SasPay (D45)', () => {
     const grace = await holder();
     const phone = grace.account.phone;
 
+    // Portefeuille dans une devise que KinPay ne tient pas
+    expect((await deposit(grace.auth, phone, { currency: 'XOF' })).body.error.code).toBe(
+      'WALLET_CURRENCY_INVALID',
+    );
+    // Portefeuille en dollars sans taux USD → CDF : conversion impossible
     expect((await deposit(grace.auth, phone, { currency: 'USD' })).body.error.code).toBe(
-      'MOBILE_MONEY_CURRENCY_UNSUPPORTED',
+      'MOBILE_MONEY_RATE_MISSING',
     );
     expect((await deposit(grace.auth, phone, { operator: 'AFRICELL_MONEY' })).body.error.code).toBe(
       'MOBILE_MONEY_OPERATOR_UNSUPPORTED',
@@ -448,7 +461,7 @@ describe('Mobile money par SasPay (D45)', () => {
     expect(res.body.error.code).toBe('MOBILE_MONEY_ACCOUNT_TYPE');
   });
 
-  it('API réelle hors production : désactivée sans garde-fous, bornée avec', async () => {
+  it('API réelle hors production : désactivée sans plafond, bornée avec', async () => {
     const grace = await holder();
     configure({ SASPAY_API_URL: 'https://api.saspay.me/api/v1' });
     const off = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
@@ -467,6 +480,13 @@ describe('Mobile money par SasPay (D45)', () => {
     const other = await deposit(grace.auth, '+243991111111', { amount: '1000' });
     expect(other.body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
     expect((await deposit(grace.auth, grace.account.phone, { amount: '1000' })).status).toBe(201);
+
+    // Sans liste de numéros : plafond seulement, tous les numéros
+    configure({ SASPAY_API_URL: 'https://api.saspay.me/api/v1', SASPAY_TEST_MAX_AMOUNT: '1000' });
+    expect((await deposit(grace.auth, '+243991111111', { amount: '1000' })).status).toBe(201);
+    expect((await deposit(grace.auth, '+243991111111', { amount: '5000' })).body.error.code).toBe(
+      'MOBILE_MONEY_TEST_RESTRICTED',
+    );
   });
 
   it('console : dépôt via SasPay, liste et détail des opérations', async () => {
@@ -524,7 +544,14 @@ describe('Mobile money par SasPay (D45)', () => {
       .get('/api/me/mobile-money/quote')
       .query({ direction: 'DEPOSIT', method: 'CARD', currency: 'USD', amount: '50' })
       .set(grace.auth);
-    expect(quote.body).toEqual({ fee: '1', accountAmount: '49' });
+    expect(quote.body).toEqual({
+      fee: '1',
+      accountAmount: '49',
+      currency: 'USD',
+      localCurrency: 'USD',
+      localFee: '1',
+      rate: '1',
+    });
 
     const res = await request(app)
       .post('/api/me/mobile-money/hosted-deposits')
@@ -627,6 +654,159 @@ describe('Mobile money par SasPay (D45)', () => {
       failureReason:
         'Le paiement par carte bancaire n’est pas encore disponible. Essayez un autre moyen.',
     });
+  });
+
+  it('hors RDC (D47) : pays ouvert par son taux, frais du pays, conversion vers le portefeuille choisi', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    const available = async () =>
+      (
+        (await request(app).get('/api/me/mobile-money/availability').set(grace.auth)).body as {
+          countries: { code: string }[];
+        }
+      ).countries.map((c) => c.code);
+    expect(await available()).toEqual(['CD']);
+
+    // Taux : 1 USD = 2 800 / 2 900 FC ; 1 XOF = 4,5 / 5 FC (achat / vente)
+    expect(
+      (
+        await request(app)
+          .post('/api/admin/settings/exchange-rates')
+          .set(admin)
+          .send({ base: 'USD', buy: '2800', sell: '2900' })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await request(app)
+          .post('/api/admin/settings/partner-currencies/XOF/rate')
+          .set(admin)
+          .send({ buy: '4.5', sell: '5' })
+      ).status,
+    ).toBe(204);
+    // Les 7 pays du franc CFA ouest-africain s'ouvrent ensemble
+    expect(await available()).toEqual(['CD', 'BJ', 'BF', 'CI', 'ML', 'NE', 'SN', 'TG']);
+
+    // Frais de dépôt en Côte d'Ivoire : 2 %, en XOF
+    const fees = await request(app)
+      .put('/api/admin/settings/partner-countries/CI/fees')
+      .set(admin)
+      .send({ direction: 'DEPOSIT', tiers: [{ from: '0', type: 'PERCENT', value: '2' }] });
+    expect(fees.body).toEqual({ changed: 1 });
+    const list = await request(app).get('/api/admin/settings/partner-countries').set(admin);
+    const ci = (list.body as PartnerCountryDto[]).find((c) => c.code === 'CI')!;
+    expect(ci).toMatchObject({
+      currency: 'XOF',
+      available: true,
+      rate: { buy: '4.5', sell: '5' },
+      fees: { DEPOSIT: { tiers: [{ from: '0', type: 'PERCENT', value: '2' }] }, WITHDRAWAL: null },
+    });
+    expect((list.body as PartnerCountryDto[])[0]).toMatchObject({ code: 'CD', home: true });
+    expect((list.body as PartnerCountryDto[]).find((c) => c.code === 'GH')).toMatchObject({
+      available: false,
+      rate: null,
+    });
+
+    // 10 000 XOF vers le portefeuille en dollars : taux 4,5 / 2 900, frais 200 XOF
+    const quote = await request(app)
+      .get('/api/me/mobile-money/quote')
+      .query({ direction: 'DEPOSIT', country: 'CI', currency: 'USD', amount: '10000' })
+      .set(grace.auth);
+    expect(quote.body).toEqual({
+      fee: '0.31',
+      accountAmount: '15.2',
+      currency: 'USD',
+      localCurrency: 'XOF',
+      localFee: '200',
+      rate: '0.001551724138',
+    });
+    const res = await deposit(grace.auth, '+225 07 01 02 03 04', {
+      country: 'CI',
+      network: 'orange_ci',
+      operator: undefined,
+      currency: 'USD',
+    });
+    expect(res.status).toBe(201);
+    const op = res.body as MobileMoneyOperationDto;
+    expect(op).toMatchObject({
+      country: 'CI',
+      network: 'orange_ci',
+      networkName: 'Orange Money',
+      operator: null,
+      phone: '+2250701020304',
+      currency: 'USD',
+      amount: '15.51',
+      fee: '0.31',
+      accountAmount: '15.2',
+      localCurrency: 'XOF',
+      localAmount: '10000',
+      localFee: '200',
+    });
+    // Le partenaire reçoit le montant du pays, dans sa devise
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({
+      amount: '10000',
+      currency: 'XOF',
+      network: 'orange_ci',
+      customer: { phone: '+2250701020304' },
+    });
+    partner.ops.get('sp_1')!.status = 'SUCCESS';
+    await webhook({ event: 'transaction.success', data: { id: 'sp_1' } });
+    const usd = await db.wallet.findUniqueOrThrow({
+      where: { accountId_currency: { accountId: grace.account.id, currency: 'USD' } },
+    });
+    expect(usd.balance.toFixed()).toBe('15.2');
+    const t = await db.ledgerTransaction.findFirstOrThrow({ where: { type: 'DEPOSIT' } });
+    expect(t).toMatchObject({ currency: 'USD', channel: 'MOBILE_MONEY', operator: null });
+    expect(t.reason?.replace(/\s/g, ' ')).toBe(
+      'Mobile money Côte d’Ivoire · Orange Money · 10 000 XOF',
+    );
+
+    // Vers Wave Côte d'Ivoire depuis le portefeuille en francs : 1 000 XOF × 5 = 5 000 FC
+    await credit(admin, grace.account.id, '50000');
+    const out = await withdraw(grace.auth, '+2250501020304', {
+      country: 'CI',
+      network: 'wave_ci',
+      operator: undefined,
+      amount: '1000',
+    });
+    expect(out.status).toBe(201);
+    expect(out.body).toMatchObject({ accountAmount: '5000', localAmount: '1000', rate: '5' });
+    expect(await balance({ accountId: grace.account.id })).toBe('45000');
+    expect(partner.ops.get('sp_2')!.body).toMatchObject({
+      amount: '1000',
+      currency: 'XOF',
+      method: 'wave_ci',
+    });
+    await ledgerBalanced(admin);
+
+    // Réseau d'un autre pays, numéro d'un autre pays, pays sans taux, pays désactivé
+    const ci2 = { country: 'CI', operator: undefined };
+    expect(
+      (await deposit(grace.auth, '+2250701020304', { ...ci2, network: 'orange_sn' })).body.error
+        .code,
+    ).toBe('MOBILE_MONEY_NETWORK_UNSUPPORTED');
+    expect(
+      (await deposit(grace.auth, '+243991234567', { ...ci2, network: 'orange_ci' })).status,
+    ).toBe(400);
+    expect(
+      (
+        await deposit(grace.auth, '+233201234567', {
+          country: 'GH',
+          network: 'mtn_gh',
+          operator: undefined,
+        })
+      ).body.error.code,
+    ).toBe('MOBILE_MONEY_COUNTRY_UNAVAILABLE');
+    await request(app)
+      .patch('/api/admin/settings/partner-countries/CI')
+      .set(admin)
+      .send({ isActive: false })
+      .expect(204);
+    expect(
+      (await deposit(grace.auth, '+2250701020304', { ...ci2, network: 'orange_ci' })).body.error
+        .code,
+    ).toBe('MOBILE_MONEY_COUNTRY_UNAVAILABLE');
+    expect(await available()).not.toContain('CI');
   });
 
   it('console : un dépôt manuel ne peut pas prendre le canal carte ou crypto', async () => {

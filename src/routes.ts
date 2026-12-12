@@ -122,6 +122,27 @@ export function apiRoutes(): Router {
   admin.put('/settings/fees', requirePermission('FEES', 'EDIT'), settings.updateFees);
   admin.put('/settings/limits', requirePermission('FEES', 'EDIT'), settings.updateLimits);
   admin.put('/settings/modules/:key', requirePermission('MODULES', 'EDIT'), settings.updateModule);
+  // Mobile money hors RDC (D47) : pays, taux de leur devise, grilles de frais par pays
+  admin.get(
+    '/settings/partner-countries',
+    requireAnyPermission(['CURRENCIES', 'VIEW'], ['FEES', 'VIEW']),
+    mobileMoney.partnerCountries,
+  );
+  admin.patch(
+    '/settings/partner-countries/:code',
+    requirePermission('CURRENCIES', 'EDIT'),
+    mobileMoney.updatePartnerCountry,
+  );
+  admin.put(
+    '/settings/partner-countries/:code/fees',
+    requirePermission('FEES', 'EDIT'),
+    mobileMoney.updatePartnerCountryFees,
+  );
+  admin.post(
+    '/settings/partner-currencies/:code/rate',
+    requirePermission('CURRENCIES', 'EDIT'),
+    mobileMoney.setPartnerCurrencyRate,
+  );
 
   // Comptes : clients, agents, marchands (SPECS écrans 3 et 4 ; D3 : PIN et blocage = modifier)
   admin.get('/accounts', requirePermission('ACCOUNTS', 'VIEW'), accounts.list);

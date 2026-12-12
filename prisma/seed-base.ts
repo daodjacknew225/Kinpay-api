@@ -6,6 +6,8 @@ import {
   ALL_PERMISSIONS,
   DEFAULT_FEE_PAYER,
   FEE_OPERATIONS,
+  HOME_COUNTRY,
+  PARTNER_COUNTRIES,
   SITE_SETTING_KEYS,
   SUPER_ADMIN_ROLE_KEY,
   parsePermissionKey,
@@ -191,6 +193,12 @@ export async function seedBase(db: PrismaClient): Promise<void> {
       }
     }
   }
+
+  // Mobile money hors RDC (D47) : pays actifs, ouverts aux clients dès que leur devise a un taux
+  await db.partnerCountry.createMany({
+    data: PARTNER_COUNTRIES.filter((c) => c.code !== HOME_COUNTRY).map((c) => ({ code: c.code })),
+    skipDuplicates: true,
+  });
 
   // Modules : tous désactivés
   for (const m of SEED_MODULES) {

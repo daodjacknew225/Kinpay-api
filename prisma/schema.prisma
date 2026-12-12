@@ -737,12 +737,25 @@ model MobileMoneyOperation {
   accountId      String               @map("compte_id") @db.Char(36)
   currency       String               @map("devise") @db.VarChar(10)
   amount         Decimal              @map("montant") @db.Decimal(28, 8)
-  /// Frais KinPay (grille « Dépôt / Retrait mobile money »), payés par le client
+  /// Devise, montant et frais côté portefeuille (grand livre). Hors RDC (D47) : contre-valeur du
+  /// montant payé ou envoyé dans le pays, au taux KinPay.
+  /// Frais KinPay (grille « Dépôt / Retrait mobile money », ou grille du pays), payés par le client
   fee            Decimal              @default(0) @map("frais") @db.Decimal(28, 8)
   /// Mobile money, ou carte et crypto (page de paiement hébergée, USD, dépôt seulement — D46)
   method         PartnerMethod        @default(MOBILE_MONEY) @map("moyen")
-  /// Opérateur et numéro : mobile money seulement
+  /// Opérateur et numéro : mobile money seulement (opérateur : RDC seulement)
   operator       MobileMoneyOperator? @map("operateur")
+  /// Pays du numéro mobile money (D47) ; carte et crypto : CD
+  country        String               @default("CD") @map("pays") @db.Char(2)
+  /// Réseau du partenaire (ex. orange_ci) ; vide pour les opérations RDC antérieures à D47
+  network        String?              @map("reseau") @db.VarChar(30)
+  /// Côté partenaire (D47) : devise du pays, montant payé ou envoyé, frais KinPay dans cette devise.
+  /// Vides = même devise que le portefeuille (montant et frais ci-dessus).
+  localCurrency  String?              @map("devise_locale") @db.VarChar(10)
+  localAmount    Decimal?             @map("montant_local") @db.Decimal(28, 8)
+  localFee       Decimal?             @map("frais_local") @db.Decimal(28, 8)
+  /// Taux appliqué : 1 unité de la devise du pays = `rate` unités de la devise du portefeuille
+  rate           Decimal?             @map("taux") @db.Decimal(28, 12)
   /// Numéro mobile money débité (dépôt) ou crédité (retrait), en E.164
   phone          String?              @map("telephone") @db.VarChar(20)
   provider       String               @default("SASPAY") @map("partenaire") @db.VarChar(20)
@@ -775,6 +788,48 @@ model MobileMoneyOperation {
   @@index([accountId, createdAt])
   @@index([createdAt(sort: Desc)])
   @@map("operations_mobile_money")
+}
+
+// ─── Mobile money hors RDC (D47) ──────────────────────────────
+
+/// Pays du partenaire hors RDC (catalogue dans le code) : disponible pour les clients s'il est actif
+/// et que sa devise a un taux vers le CDF.
+model PartnerCountry {
+  code        String   @id @db.Char(2)
+  isActive    Boolean  @default(true) @map("actif")
+  updatedById String?  @map("modifie_par_id") @db.Char(36)
+  updatedAt   DateTime @default(now()) @updatedAt @map("modifie_le")
+
+  @@map("pays_partenaire")
+}
+
+/// Grille de frais mobile money d'un pays hors RDC, montants dans la devise du pays. Historique :
+/// chaque enregistrement ajoute une version ; grille courante = dernière par (pays, sens).
+model PartnerCountryFee {
+  id          String               @id @default(uuid()) @db.Char(36)
+  country     String               @map("pays") @db.Char(2)
+  direction   MobileMoneyDirection @map("sens")
+  updatedById String?              @map("modifie_par_id") @db.Char(36)
+  updatedAt   DateTime             @default(now()) @map("modifie_le")
+
+  tiers PartnerCountryFeeTier[]
+
+  @@index([country, direction, updatedAt(sort: Desc)])
+  @@map("frais_pays")
+}
+
+/// Plage d'une grille de pays (même règle que les frais D29).
+model PartnerCountryFeeTier {
+  id    String      @id @default(uuid()) @db.Char(36)
+  feeId String      @map("frais_pays_id") @db.Char(36)
+  from  Decimal     @map("a_partir_de") @db.Decimal(28, 8)
+  type  FeeTierType
+  value Decimal     @map("valeur") @db.Decimal(28, 8)
+
+  fee PartnerCountryFee @relation(fields: [feeId], references: [id], onDelete: Cascade)
+
+  @@unique([feeId, from])
+  @@map("plages_frais_pays")
 }
 
 // ─── Espaces web des titulaires (D43) ─────────────────────────

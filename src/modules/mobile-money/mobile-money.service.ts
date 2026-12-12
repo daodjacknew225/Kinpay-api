@@ -18,25 +18,32 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Account, MobileMoneyOperation } from '@prisma/client';
 import {
+  FOREIGN_AMOUNT_DECIMALS,
+  HOME_COUNTRY,
+  HOME_NETWORK_OPERATORS,
   HOSTED_CURRENCY,
   HOSTED_METHODS,
+  PARTNER_COUNTRIES,
   PARTNER_CURRENCY,
   PARTNER_METHOD_LABELS,
   PARTNER_OPERATORS,
   accountDisplayName,
   formatMoney,
   formatPhone,
+  partnerCountry,
 } from '../../domain';
 import type {
   AdminMobileMoneyInput,
   AdminMobileMoneyOperationDto,
   ListMobileMoneyQuery,
   MobileMoneyAvailabilityDto,
+  MobileMoneyCountryDto,
+  MobileMoneyQuoteDto,
+  PartnerCountry,
   MobileMoneyDirection,
   MobileMoneyOperationDto,
   MobileMoneyOperationListResponse,
   MobileMoneyQuoteQuery,
-  FeeQuoteDto,
   HostedMethod,
   PartnerMethod,
   PartnerOperator,
@@ -101,11 +108,33 @@ function config(): PartnerConfig {
   return cfg;
 }
 
-export function availability(): MobileMoneyAvailabilityDto {
+export async function availability(): Promise<MobileMoneyAvailabilityDto> {
   const cfg = partner.partnerConfig();
+  const db = prisma();
+  const [active, rated, currencies] = await Promise.all([
+    db.partnerCountry.findMany({ where: { isActive: true }, select: { code: true } }),
+    db.exchangeRate.findMany({
+      where: { quote: PARTNER_CURRENCY },
+      select: { base: true },
+      distinct: ['base'],
+    }),
+    db.currency.findMany({
+      where: { kind: 'FIAT', isActive: true },
+      select: { code: true },
+      orderBy: [{ isDefault: 'desc' }, { code: 'asc' }],
+    }),
+  ]);
+  const activeCodes = new Set(active.map((c) => c.code));
+  const ratedCodes = new Set(rated.map((r) => r.base));
+  const open = PARTNER_COUNTRIES.filter(
+    (c) => c.code !== HOME_COUNTRY && activeCodes.has(c.code) && ratedCodes.has(c.currency),
+  ).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const home = PARTNER_COUNTRIES.find((c) => c.code === HOME_COUNTRY)!;
   return {
     enabled: !!cfg,
     currency: PARTNER_CURRENCY,
+    countries: cfg ? [home, ...open].map(countryDto) : [],
+    walletCurrencies: currencies.map((c) => c.code),
     operators: [...PARTNER_OPERATORS],
     testMaxAmount: cfg?.maxAmount != null ? String(cfg.maxAmount) : null,
     hosted: {
@@ -116,6 +145,16 @@ export function availability(): MobileMoneyAvailabilityDto {
   };
 }
 
+function countryDto(c: PartnerCountry): MobileMoneyCountryDto {
+  return {
+    code: c.code,
+    name: c.name,
+    currency: c.currency,
+    dialCode: c.dialCode,
+    networks: c.networks.map((n) => ({ ...n })),
+  };
+}
+
 function partnerOperator(operator: string): PartnerOperator {
   if (!(PARTNER_OPERATORS as readonly string[]).includes(operator)) {
     throw AppError.badRequest('MOBILE_MONEY_OPERATOR_UNSUPPORTED');
@@ -123,19 +162,30 @@ function partnerOperator(operator: string): PartnerOperator {
   return operator as PartnerOperator;
 }
 
-/** Garde-fous d'un environnement de test branché sur l'API réelle (argent réel). */
-function checkGuards(cfg: PartnerConfig, amount: Prisma.Decimal, phone: string): void {
-  if (cfg.maxAmount != null && amount.greaterThan(cfg.maxAmount)) {
-    throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+/**
+ * Garde-fous d'un environnement de test branché sur l'API réelle (argent réel) : contre-valeur
+ * plafonnée dans la devise du portefeuille (CDF ou USD), numéros autorisés si une liste est donnée.
+ */
+function checkGuards(
+  cfg: PartnerConfig,
+  walletCurrency: string,
+  amount: Prisma.Decimal,
+  phone: string,
+): void {
+  if (cfg.maxAmount != null) {
+    const cap =
+      walletCurrency === PARTNER_CURRENCY
+        ? cfg.maxAmount
+        : walletCurrency === HOSTED_CURRENCY
+          ? cfg.maxAmountUsd
+          : null;
+    if (cap == null || amount.greaterThan(cap)) {
+      throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+    }
   }
   if (cfg.allowedPhones && !cfg.allowedPhones.includes(phone)) {
     throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
   }
-}
-
-async function partnerCurrency(code: string) {
-  if (code !== PARTNER_CURRENCY) throw AppError.badRequest('MOBILE_MONEY_CURRENCY_UNSUPPORTED');
-  return operationCurrency(prisma(), code);
 }
 
 function eligibleAccount(account: Account | null): Account {
@@ -145,20 +195,198 @@ function eligibleAccount(account: Account | null): Account {
   return account;
 }
 
-/** Frais KinPay d'une opération mobile money, affichés avant la confirmation. */
-export async function quote(q: MobileMoneyQuoteQuery): Promise<FeeQuoteDto> {
-  const hosted = q.method !== 'MOBILE_MONEY';
-  if (hosted && (q.direction !== 'DEPOSIT' || q.currency !== HOSTED_CURRENCY)) {
-    throw AppError.badRequest('ONLINE_PAYMENT_CURRENCY_UNSUPPORTED');
+// ── Pays et conversion (D47) ───────────────────────────────────
+
+type Money = { code: string; symbol: string; decimals: number };
+
+const ONE = new Prisma.Decimal(1);
+
+function countryOf(code: string | undefined): PartnerCountry {
+  const country = partnerCountry(code ?? HOME_COUNTRY);
+  if (!country) throw AppError.badRequest('PARTNER_COUNTRY_UNKNOWN');
+  return country;
+}
+
+/** Taux « 1 devise → CDF » le plus récent (CDF : 1) ; null s'il n'a jamais été saisi. */
+export async function cdfRate(
+  tx: Tx,
+  code: string,
+): Promise<{ buy: Prisma.Decimal; sell: Prisma.Decimal } | null> {
+  if (code === PARTNER_CURRENCY) return { buy: ONE, sell: ONE };
+  const rate = await tx.exchangeRate.findFirst({
+    where: { base: code, quote: PARTNER_CURRENCY },
+    orderBy: { createdAt: 'desc' },
+  });
+  return rate && rate.buy.greaterThan(0) && rate.sell.greaterThan(0)
+    ? { buy: rate.buy, sell: rate.sell }
+    : null;
+}
+
+/** Pays ouvert aux clients : la RDC toujours ; un autre pays s'il est actif et que sa devise a un taux. */
+async function openCountry(tx: Tx, code: string | undefined): Promise<PartnerCountry> {
+  const country = countryOf(code);
+  if (country.code === HOME_COUNTRY) return country;
+  const row = await tx.partnerCountry.findUnique({ where: { code: country.code } });
+  if (!row?.isActive || !(await cdfRate(tx, country.currency))) {
+    throw AppError.conflict('MOBILE_MONEY_COUNTRY_UNAVAILABLE');
   }
-  const currency = hosted
-    ? await operationCurrency(prisma(), HOSTED_CURRENCY)
-    : await partnerCurrency(q.currency);
-  const amount = toAmount(q.amount, currency.decimals);
-  const operation = q.direction === 'DEPOSIT' ? DEPOSIT_FEE[q.method] : FEE_OPERATION.WITHDRAWAL;
-  const fee = await operationFee(prisma(), operation, currency, amount);
-  const accountAmount = q.direction === 'DEPOSIT' ? amount.minus(fee) : amount.plus(fee);
-  return { fee: fee.toFixed(), accountAmount: accountAmount.toFixed() };
+  return country;
+}
+
+/** Devise des montants saisis : CDF en RDC, devise du pays ailleurs (montants entiers). */
+async function localMoney(tx: Tx, country: PartnerCountry): Promise<Money> {
+  if (country.code === HOME_COUNTRY) return operationCurrency(tx, PARTNER_CURRENCY);
+  return { code: country.currency, symbol: country.currency, decimals: FOREIGN_AMOUNT_DECIMALS };
+}
+
+/** Réseau du partenaire : en RDC, l'opérateur suffit ; ailleurs, un réseau du pays. */
+function resolveNetwork(
+  country: PartnerCountry,
+  network: string | undefined,
+  operator: string | undefined,
+): { network: string; operator: PartnerOperator | null } {
+  if (country.code === HOME_COUNTRY) {
+    if (operator) {
+      const op = partnerOperator(operator);
+      return { network: NETWORKS[op], operator: op };
+    }
+    const op = network ? HOME_NETWORK_OPERATORS[network] : undefined;
+    if (!network || !op) throw AppError.badRequest('MOBILE_MONEY_OPERATOR_UNSUPPORTED');
+    return { network, operator: op };
+  }
+  if (!network || !country.networks.some((n) => n.code === network)) {
+    throw AppError.badRequest('MOBILE_MONEY_NETWORK_UNSUPPORTED');
+  }
+  return { network, operator: null };
+}
+
+/**
+ * Taux appliqué (1 unité de la devise du pays = r unités de la devise du portefeuille) : KinPay
+ * achète la devise qu'il reçoit et vend celle qu'il remet. Dépôt : achat(pays) / vente(portefeuille) ;
+ * retrait : vente(pays) / achat(portefeuille). Même devise : 1.
+ */
+async function conversionRate(
+  tx: Tx,
+  direction: MobileMoneyDirection,
+  local: string,
+  wallet: string,
+): Promise<Prisma.Decimal> {
+  if (local === wallet) return ONE;
+  const [l, w] = await Promise.all([cdfRate(tx, local), cdfRate(tx, wallet)]);
+  if (!l || !w) throw AppError.conflict('MOBILE_MONEY_RATE_MISSING');
+  const rate = direction === 'DEPOSIT' ? l.buy.dividedBy(w.sell) : l.sell.dividedBy(w.buy);
+  return rate.toDecimalPlaces(12);
+}
+
+/** Frais d'un pays hors RDC : dernière grille du pays, dans sa devise (montants entiers). */
+async function countryFee(
+  tx: Tx,
+  country: string,
+  direction: MobileMoneyDirection,
+  amount: Prisma.Decimal,
+): Promise<Prisma.Decimal> {
+  const fee = await tx.partnerCountryFee.findFirst({
+    where: { country, direction },
+    orderBy: { updatedAt: 'desc' },
+    include: { tiers: { where: { from: { lte: amount } }, orderBy: { from: 'desc' }, take: 1 } },
+  });
+  const tier = fee?.tiers[0];
+  if (!tier) return ZERO;
+  const value = tier.type === 'PERCENT' ? amount.times(tier.value).dividedBy(100) : tier.value;
+  return value.toDecimalPlaces(FOREIGN_AMOUNT_DECIMALS);
+}
+
+interface Conversion {
+  wallet: Money;
+  localFee: Prisma.Decimal;
+  rate: Prisma.Decimal;
+  /** Contre-valeur du montant du pays, dans la devise du portefeuille (grand livre) */
+  amount: Prisma.Decimal;
+  /** Frais dans la devise du portefeuille */
+  fee: Prisma.Decimal;
+}
+
+/**
+ * Montant saisi dans la devise du pays → contre-valeur et frais côté portefeuille. Dépôt : crédit
+ * arrondi vers le bas ; retrait : débit arrondi vers le haut.
+ */
+async function convert(
+  tx: Tx,
+  direction: MobileMoneyDirection,
+  country: PartnerCountry,
+  local: Money,
+  localAmount: Prisma.Decimal,
+  walletCurrency: string,
+): Promise<Conversion> {
+  const wallet = await operationCurrency(tx, walletCurrency);
+  const localFee =
+    country.code === HOME_COUNTRY
+      ? await operationFee(tx, FEE_OPERATION[direction], local, localAmount)
+      : await countryFee(tx, country.code, direction, localAmount);
+  if (direction === 'DEPOSIT' && localFee.greaterThanOrEqualTo(localAmount)) {
+    throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
+  }
+  const rate = await conversionRate(tx, direction, local.code, wallet.code);
+  if (local.code === wallet.code) {
+    return { wallet, localFee, rate, amount: localAmount, fee: localFee };
+  }
+  const dp = wallet.decimals;
+  if (direction === 'DEPOSIT') {
+    const gross = localAmount.times(rate).toDecimalPlaces(dp, Prisma.Decimal.ROUND_DOWN);
+    const credited = localAmount
+      .minus(localFee)
+      .times(rate)
+      .toDecimalPlaces(dp, Prisma.Decimal.ROUND_DOWN);
+    if (!credited.greaterThan(0)) throw AppError.badRequest('MOBILE_MONEY_AMOUNT_TOO_SMALL');
+    return { wallet, localFee, rate, amount: gross, fee: gross.minus(credited) };
+  }
+  const gross = localAmount.times(rate).toDecimalPlaces(dp, Prisma.Decimal.ROUND_UP);
+  const debited = localAmount
+    .plus(localFee)
+    .times(rate)
+    .toDecimalPlaces(dp, Prisma.Decimal.ROUND_UP);
+  return { wallet, localFee, rate, amount: gross, fee: debited.minus(gross) };
+}
+
+/** Champs « côté pays » d'une opération : seulement quand la devise diffère du portefeuille. */
+function localFields(local: Money, localAmount: Prisma.Decimal, c: Conversion) {
+  return local.code === c.wallet.code
+    ? {}
+    : { localCurrency: local.code, localAmount, localFee: c.localFee, rate: c.rate };
+}
+
+/** Frais KinPay et conversion d'une opération, affichés avant la confirmation. */
+export async function quote(q: MobileMoneyQuoteQuery): Promise<MobileMoneyQuoteDto> {
+  const db = prisma();
+  if (q.method !== 'MOBILE_MONEY') {
+    if (q.direction !== 'DEPOSIT' || q.currency !== HOSTED_CURRENCY) {
+      throw AppError.badRequest('ONLINE_PAYMENT_CURRENCY_UNSUPPORTED');
+    }
+    const currency = await operationCurrency(db, HOSTED_CURRENCY);
+    const amount = toAmount(q.amount, currency.decimals);
+    const fee = await operationFee(db, DEPOSIT_FEE[q.method], currency, amount);
+    return {
+      fee: fee.toFixed(),
+      accountAmount: amount.minus(fee).toFixed(),
+      currency: currency.code,
+      localCurrency: currency.code,
+      localFee: fee.toFixed(),
+      rate: '1',
+    };
+  }
+  const country = await openCountry(db, q.country);
+  const local = await localMoney(db, country);
+  const localAmount = toAmount(q.amount, local.decimals);
+  const c = await convert(db, q.direction, country, local, localAmount, q.currency);
+  const accountAmount = q.direction === 'DEPOSIT' ? c.amount.minus(c.fee) : c.amount.plus(c.fee);
+  return {
+    fee: c.fee.toFixed(),
+    accountAmount: accountAmount.toFixed(),
+    currency: c.wallet.code,
+    localCurrency: local.code,
+    localFee: c.localFee.toFixed(),
+    rate: c.rate.toFixed(),
+  };
 }
 
 /**
@@ -207,7 +435,10 @@ async function depositLimits(
   }
 }
 
-/** Même clé déjà utilisée : la même demande est renvoyée, une demande différente est refusée. */
+/**
+ * Même clé déjà utilisée : la même demande est renvoyée, une demande différente est refusée. Le
+ * montant comparé est celui saisi (devise du pays).
+ */
 async function existingRequest(
   key: string,
   expected: { accountId: string; direction: MobileMoneyDirection; amount: Prisma.Decimal },
@@ -220,7 +451,7 @@ async function existingRequest(
   if (
     op.accountId !== expected.accountId ||
     op.direction !== expected.direction ||
-    !op.amount.equals(expected.amount)
+    !(op.localAmount ?? op.amount).equals(expected.amount)
   ) {
     throw AppError.conflict('IDEMPOTENCY_CONFLICT');
   }
@@ -231,9 +462,15 @@ async function existingRequest(
 
 interface OperationRequest {
   accountId: string;
+  /** Pays du numéro (D47) ; RDC par défaut. */
+  country?: string | undefined;
+  /** Réseau du partenaire ; en RDC, l'opérateur suffit. */
+  network?: string | undefined;
+  operator?: string | undefined;
+  /** Devise du portefeuille crédité ou débité. */
   currency: string;
+  /** Montant dans la devise du pays (RDC : CDF). */
   amount: string;
-  operator: string;
   phone: string;
   note?: string | undefined;
   idempotencyKey: string;
@@ -246,27 +483,36 @@ function moneyText(
   return formatMoney(v.toFixed(), currency.code, currency.symbol, currency.decimals);
 }
 
+/** « 10 000 XOF → 16,40 $ » ; même devise : « 10 000 FC ». */
+function amountText(local: Money, localAmount: Prisma.Decimal, c: Conversion): string {
+  const text = moneyText(localAmount, local);
+  return local.code === c.wallet.code ? text : `${text} → ${moneyText(c.amount, c.wallet)}`;
+}
+
 /** Dépôt : demande de paiement poussée sur le téléphone ; le compte est crédité à la confirmation. */
 export async function requestDeposit(
   input: OperationRequest,
   ctx: RequestContext,
 ): Promise<OperationRow> {
   const cfg = config();
-  const currency = await partnerCurrency(input.currency);
-  const amount = toAmount(input.amount, currency.decimals);
-  const operator = partnerOperator(input.operator);
-  checkGuards(cfg, amount, input.phone);
+  const country = await openCountry(prisma(), input.country);
+  const { network, operator } = resolveNetwork(country, input.network, input.operator);
+  const local = await localMoney(prisma(), country);
   return createDeposit(
     {
       accountId: input.accountId,
       method: 'MOBILE_MONEY',
-      currency,
-      amount,
+      country,
+      network,
       operator,
+      local,
+      localAmount: toAmount(input.amount, local.decimals),
+      walletCurrency: input.currency,
       phone: input.phone,
       note: input.note ?? null,
       idempotencyKey: input.idempotencyKey,
       returnOrigin: null,
+      guard: (c) => checkGuards(cfg, c.wallet.code, c.amount, input.phone),
     },
     ctx,
   );
@@ -299,7 +545,7 @@ export async function requestHostedDeposit(
     throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
   }
   if (cfg.allowedPhones) {
-    // Hors production : seuls les comptes dont le numéro est dans la liste de test
+    // Hors production, avec une liste de numéros : seuls les comptes dont le numéro y figure
     const owner = await prisma().account.findUnique({ where: { id: input.accountId } });
     if (!owner || !cfg.allowedPhones.includes(owner.phone)) {
       throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
@@ -309,13 +555,17 @@ export async function requestHostedDeposit(
     {
       accountId: input.accountId,
       method: input.method,
-      currency,
-      amount,
+      country: countryOf(HOME_COUNTRY),
+      network: null,
       operator: null,
+      local: currency,
+      localAmount: amount,
+      walletCurrency: HOSTED_CURRENCY,
       phone: null,
       note: null,
       idempotencyKey: input.idempotencyKey,
       returnOrigin: input.returnOrigin,
+      guard: null,
     },
     ctx,
   );
@@ -325,41 +575,52 @@ async function createDeposit(
   d: {
     accountId: string;
     method: PartnerMethod;
-    currency: { code: string; symbol: string; decimals: number };
-    amount: Prisma.Decimal;
+    country: PartnerCountry;
+    network: string | null;
     operator: PartnerOperator | null;
+    local: Money;
+    localAmount: Prisma.Decimal;
+    walletCurrency: string;
     phone: string | null;
     note: string | null;
     idempotencyKey: string;
     returnOrigin: string | null;
+    /** Garde-fous de recette, sur la contre-valeur (mobile money). */
+    guard: ((c: Conversion) => void) | null;
   },
   ctx: RequestContext,
 ): Promise<OperationRow> {
-  const { currency, amount } = d;
+  const { local, localAmount } = d;
   const id = randomUUID();
   const already = await existingRequest(d.idempotencyKey, {
     accountId: d.accountId,
     direction: 'DEPOSIT',
-    amount,
+    amount: localAmount,
   });
   if (already) return already;
 
   const op = await retryOnDeadlock(() =>
     prisma().$transaction(async (tx) => {
       const account = eligibleAccount(await tx.account.findUnique({ where: { id: d.accountId } }));
-      const fee = await operationFee(tx, DEPOSIT_FEE[d.method], currency, amount);
-      if (fee.greaterThanOrEqualTo(amount)) throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
-      await depositLimits(tx, account, currency.code, amount, amount.minus(fee));
+      const c =
+        d.method === 'MOBILE_MONEY'
+          ? await convert(tx, 'DEPOSIT', d.country, local, localAmount, d.walletCurrency)
+          : await hostedConversion(tx, d.method, localAmount);
+      d.guard?.(c);
+      await depositLimits(tx, account, c.wallet.code, c.amount, c.amount.minus(c.fee));
       const created = await tx.mobileMoneyOperation.create({
         data: {
           id,
           direction: 'DEPOSIT',
           method: d.method,
           accountId: account.id,
-          currency: currency.code,
-          amount,
-          fee,
+          currency: c.wallet.code,
+          amount: c.amount,
+          fee: c.fee,
           operator: d.operator,
+          country: d.country.code,
+          network: d.network,
+          ...localFields(local, localAmount, c),
           phone: d.phone,
           note: d.note,
           idempotencyKey: d.idempotencyKey,
@@ -373,12 +634,12 @@ async function createDeposit(
         targetId: account.id,
         targetLabel: accountDisplayName(account),
         detail: [
-          moneyText(amount, currency),
+          amountText(local, localAmount, c),
           meansLabel(created),
-          ...(fee.isZero() ? [] : [`Frais : ${moneyText(fee, currency)}`]),
+          ...(c.fee.isZero() ? [] : [`Frais : ${moneyText(c.fee, c.wallet)}`]),
           ...(d.note ? [d.note] : []),
         ].join(' · '),
-        after: { operationId: created.id, amount: amount.toFixed(), fee: fee.toFixed() },
+        after: { operationId: created.id, amount: c.amount.toFixed(), fee: c.fee.toFixed() },
       });
       return created;
     }),
@@ -387,10 +648,41 @@ async function createDeposit(
   return load(op.id);
 }
 
-/** « Airtel Money +243 99 … », « Carte bancaire », « Crypto ». */
-function meansLabel(op: Pick<MobileMoneyOperation, 'method' | 'operator' | 'phone'>): string {
+/** Carte ou crypto : USD sans conversion, frais de la grille du moyen (D46). */
+async function hostedConversion(
+  tx: Tx,
+  method: PartnerMethod,
+  amount: Prisma.Decimal,
+): Promise<Conversion> {
+  const wallet = await operationCurrency(tx, HOSTED_CURRENCY);
+  const fee = await operationFee(tx, DEPOSIT_FEE[method], wallet, amount);
+  if (fee.greaterThanOrEqualTo(amount)) throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
+  return { wallet, localFee: fee, rate: ONE, amount, fee };
+}
+
+/** Nom du réseau d'une opération : opérateur en RDC, réseau du catalogue ailleurs. */
+function networkName(op: Pick<MobileMoneyOperation, 'country' | 'network' | 'operator'>): string {
+  if (op.operator) return operatorLabel(op.operator);
+  const country = partnerCountry(op.country);
+  return country?.networks.find((n) => n.code === op.network)?.name ?? op.network ?? '';
+}
+
+/** « Airtel Money +243 99 … », « Orange Money (Côte d’Ivoire) +225 … », « Carte bancaire ». */
+function meansLabel(
+  op: Pick<MobileMoneyOperation, 'method' | 'operator' | 'phone' | 'country' | 'network'>,
+): string {
   if (op.method !== 'MOBILE_MONEY') return PARTNER_METHOD_LABELS[op.method];
-  return `${operatorLabel(op.operator ?? '')} ${op.phone ? formatPhone(op.phone) : ''}`.trim();
+  const where =
+    op.country !== HOME_COUNTRY ? ` (${partnerCountry(op.country)?.name ?? op.country})` : '';
+  return `${networkName(op)}${where} ${op.phone ? formatPhone(op.phone) : ''}`.trim();
+}
+
+/** Motif au grand livre d'une opération hors RDC (à défaut de note) : pays, réseau, montant local. */
+function foreignReason(op: MobileMoneyOperation): string | null {
+  if (!op.localCurrency || !op.localAmount) return null;
+  const country = partnerCountry(op.country)?.name ?? op.country;
+  const local = formatMoney(op.localAmount.toFixed(), op.localCurrency, op.localCurrency, 0);
+  return `Mobile money ${country} · ${networkName(op)} · ${local}`;
 }
 
 /** Retrait : l'argent est réservé tout de suite, puis le partenaire paie le numéro. */
@@ -399,14 +691,14 @@ export async function requestWithdrawal(
   ctx: RequestContext,
 ): Promise<OperationRow> {
   const cfg = config();
-  const currency = await partnerCurrency(input.currency);
-  const amount = toAmount(input.amount, currency.decimals);
-  const operator = partnerOperator(input.operator);
-  checkGuards(cfg, amount, input.phone);
+  const country = await openCountry(prisma(), input.country);
+  const { network, operator } = resolveNetwork(country, input.network, input.operator);
+  const local = await localMoney(prisma(), country);
+  const localAmount = toAmount(input.amount, local.decimals);
   const already = await existingRequest(input.idempotencyKey, {
     accountId: input.accountId,
     direction: 'WITHDRAWAL',
-    amount,
+    amount: localAmount,
   });
   if (already) return already;
 
@@ -415,7 +707,9 @@ export async function requestWithdrawal(
       const account = eligibleAccount(
         await tx.account.findUnique({ where: { id: input.accountId } }),
       );
-      const fee = await operationFee(tx, FEE_OPERATION.WITHDRAWAL, currency, amount);
+      const c = await convert(tx, 'WITHDRAWAL', country, local, localAmount, input.currency);
+      checkGuards(cfg, c.wallet.code, c.amount, input.phone);
+      const { amount, fee, wallet: currency } = c;
       const wallet = await ensureWallet(tx, { accountId: account.id }, currency.code);
       const partnerWallet = await ensureWallet(
         tx,
@@ -437,6 +731,9 @@ export async function requestWithdrawal(
           amount,
           fee,
           operator,
+          country: country.code,
+          network,
+          ...localFields(local, localAmount, c),
           phone: input.phone,
           note: input.note ?? null,
           idempotencyKey: input.idempotencyKey,
@@ -461,7 +758,7 @@ export async function requestWithdrawal(
         accountId: account.id,
         channel: 'MOBILE_MONEY',
         operator,
-        reason: input.note ?? null,
+        reason: input.note ?? foreignReason(created),
         idempotencyKey: created.id,
         createdById: ctx.adminId,
         legs,
@@ -478,8 +775,8 @@ export async function requestWithdrawal(
         targetLabel: accountDisplayName(account),
         detail: [
           reference(t),
-          moneyText(amount, currency),
-          `Vers ${operatorLabel(operator)} ${formatPhone(input.phone)}`,
+          amountText(local, localAmount, c),
+          `Vers ${meansLabel(created)}`,
           ...(fee.isZero() ? [] : [`Frais : ${moneyText(fee, currency)}`]),
           ...(input.note ? [input.note] : []),
         ].join(' · '),
@@ -528,8 +825,11 @@ async function submit(id: string): Promise<void> {
   const hosted = op.method !== 'MOBILE_MONEY';
   const network =
     op.method === 'MOBILE_MONEY'
-      ? NETWORKS[op.operator as PartnerOperator]
+      ? (op.network ?? NETWORKS[op.operator as PartnerOperator])
       : HOSTED_NETWORKS[op.method];
+  // Montant et devise du pays (D47) ; même devise que le portefeuille sinon
+  const amount = (op.localAmount ?? op.amount).toFixed();
+  const currency = op.localCurrency ?? op.currency;
   const metadata = { kinpay_operation: op.id };
   try {
     const result =
@@ -537,8 +837,8 @@ async function submit(id: string): Promise<void> {
         ? await partner.collect(
             cfg,
             {
-              amount: op.amount.toFixed(),
-              currency: op.currency,
+              amount,
+              currency,
               network,
               // Carte et crypto : pas de numéro à débiter, celui du titulaire est transmis
               phone: op.phone ?? op.account.phone,
@@ -556,8 +856,8 @@ async function submit(id: string): Promise<void> {
         : await partner.payout(
             cfg,
             {
-              amount: op.amount.toFixed(),
-              currency: op.currency,
+              amount,
+              currency,
               network,
               phone: op.phone ?? '',
               description: 'KinPay Cash : retrait vers mobile money',
@@ -699,7 +999,7 @@ async function postDeposit(tx: Tx, op: MobileMoneyOperation, providerRef: string
     channel: op.method,
     operator: op.operator,
     externalRef: (providerRef ?? op.providerRef ?? op.providerId)?.slice(0, 100) ?? null,
-    reason: op.note,
+    reason: op.note ?? foreignReason(op),
     idempotencyKey: op.id,
     createdById: op.createdById,
     legs,
@@ -743,6 +1043,9 @@ async function audit(
     detail: [
       op.direction === 'DEPOSIT' ? 'Dépôt' : 'Retrait',
       moneyText(op.amount, currency),
+      ...(op.localCurrency && op.localAmount
+        ? [formatMoney(op.localAmount.toFixed(), op.localCurrency, op.localCurrency, 0)]
+        : []),
       meansLabel(op),
       ...(detail ? [detail] : []),
     ].join(' · '),
@@ -868,6 +1171,17 @@ export function toDto(op: OperationRow): MobileMoneyOperationDto {
     accountAmount: accountAmount.toFixed(),
     operator: op.operator,
     phone: op.phone,
+    country: op.country,
+    network:
+      op.network ??
+      (op.method === 'MOBILE_MONEY' && op.operator
+        ? (NETWORKS[op.operator as PartnerOperator] ?? null)
+        : null),
+    networkName: op.method === 'MOBILE_MONEY' ? networkName(op) || null : null,
+    localCurrency: op.localCurrency ?? op.currency,
+    localAmount: (op.localAmount ?? op.amount).toFixed(),
+    localFee: (op.localFee ?? op.fee).toFixed(),
+    rate: (op.rate ?? ONE).toFixed(),
     checkoutUrl: op.status === 'PENDING' ? op.checkoutUrl : null,
     failureReason: op.failureReason,
     note: op.note,
@@ -945,13 +1259,7 @@ export async function listOperations(
 
 export async function spaceDeposit(
   accountId: string,
-  input: {
-    currency: string;
-    amount: string;
-    operator: string;
-    phone: string;
-    idempotencyKey: string;
-  },
+  input: Omit<OperationRequest, 'accountId' | 'note'>,
   ctx: RequestContext,
 ): Promise<MobileMoneyOperationDto> {
   return toDto(await requestDeposit({ ...input, accountId }, { ...ctx, adminId: null }));
@@ -970,14 +1278,7 @@ export async function spaceHostedDeposit(
 
 export async function spaceWithdrawal(
   accountId: string,
-  input: {
-    currency: string;
-    amount: string;
-    operator: string;
-    phone: string;
-    note?: string | undefined;
-    idempotencyKey: string;
-  },
+  input: Omit<OperationRequest, 'accountId'>,
   ctx: RequestContext,
 ): Promise<MobileMoneyOperationDto> {
   return toDto(await requestWithdrawal({ ...input, accountId }, { ...ctx, adminId: null }));

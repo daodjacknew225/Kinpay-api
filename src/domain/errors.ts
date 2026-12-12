@@ -103,12 +103,19 @@ export const ERROR_MESSAGES = {
   MOBILE_MONEY_CURRENCY_UNSUPPORTED:
     'Le mobile money n’est disponible qu’en francs congolais (CDF) pour le moment.',
   MOBILE_MONEY_TEST_RESTRICTED:
-    'Recette : ce montant dépasse le plafond ou ce numéro n’est pas dans la liste des numéros de test.',
+    'Recette : ce montant dépasse le plafond des opérations de test (ou ce numéro n’est pas autorisé).',
   MOBILE_MONEY_REJECTED:
     'L’opérateur a refusé l’opération. Vérifiez le numéro et l’opérateur, puis réessayez.',
   ONLINE_PAYMENT_CURRENCY_UNSUPPORTED:
     'La carte bancaire et la crypto ne sont disponibles qu’en dollars (USD) pour l’ajout d’argent.',
   MOBILE_MONEY_ACCOUNT_TYPE: 'Le mobile money n’est possible que pour un client ou un marchand.',
+  MOBILE_MONEY_COUNTRY_UNAVAILABLE:
+    'Le mobile money n’est pas disponible pour ce pays pour le moment. Choisissez un autre pays.',
+  MOBILE_MONEY_NETWORK_UNSUPPORTED: 'Choisissez un réseau mobile money de ce pays.',
+  MOBILE_MONEY_RATE_MISSING:
+    'Conversion impossible pour le moment : le taux de change n’est pas disponible.',
+  MOBILE_MONEY_AMOUNT_TOO_SMALL: 'Montant trop faible une fois converti : augmentez le montant.',
+  PARTNER_COUNTRY_UNKNOWN: 'Pays inconnu ou non couvert par le partenaire de paiement.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

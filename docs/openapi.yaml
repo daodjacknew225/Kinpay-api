@@ -712,6 +712,95 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/settings/partner-countries:
+    get:
+      tags:
+        - Paramètres
+      summary: Pays du mobile money (D47) — RDC d'abord, avec taux, grilles de frais et disponibilité
+      x-permission: CURRENCIES:VIEW ou FEES:VIEW
+      responses:
+        '200':
+          description: Les 18 pays du partenaire
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PartnerCountry'
+  /admin/settings/partner-countries/{code}:
+    patch:
+      tags:
+        - Paramètres
+      summary: Active ou désactive un pays hors RDC pour les clients (D47)
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePartnerCountryInput'
+      responses:
+        '204':
+          description: Enregistré (ou inchangé)
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/settings/partner-countries/{code}/fees:
+    put:
+      tags:
+        - Paramètres
+      summary: Grille de frais d'un pays hors RDC, dépôt ou retrait (nouvelle version, D47)
+      x-permission: FEES:EDIT
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerCountryFeesInput'
+      responses:
+        '200':
+          description: 1 si la grille a changé, 0 sinon
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangedCount'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/settings/partner-currencies/{code}/rate:
+    post:
+      tags:
+        - Paramètres
+      summary: Nouveau taux « 1 devise d'un pays → CDF » (XOF, XAF, GHS…), ajouté à l'historique (D47)
+      description: Une devise partagée par plusieurs pays (XOF, XAF) n'a qu'un taux.
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerCurrencyRateInput'
+      responses:
+        '204':
+          description: Taux enregistré (ou inchangé)
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /admin/settings/limits:
     put:
       tags:
@@ -2325,11 +2414,18 @@ paths:
           schema:
             $ref: '#/components/schemas/PartnerMethod'
           description: Moyen de paiement (mobile money par défaut) ; carte et crypto en USD (D46)
+        - name: country
+          in: query
+          schema:
+            type: string
+            default: CD
+          description: Pays du numéro (D47) ; le montant est dans la devise de ce pays
         - name: currency
           in: query
           required: true
           schema:
             $ref: '#/components/schemas/CurrencyCode'
+          description: Portefeuille crédité ou débité
         - name: amount
           in: query
           required: true
@@ -2337,11 +2433,11 @@ paths:
             $ref: '#/components/schemas/Decimal'
       responses:
         '200':
-          description: Frais et montant crédité ou débité
+          description: Frais, conversion et montant crédité ou débité
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FeeQuote'
+                $ref: '#/components/schemas/MobileMoneyQuote'
         '400':
           $ref: '#/components/responses/ValidationError'
   /me/mobile-money/deposits:
@@ -5106,6 +5202,113 @@ components:
         accountAmount:
           $ref: '#/components/schemas/Decimal'
           description: Dépôt — montant crédité (montant − frais) ; retrait — montant débité (montant + frais)
+    MobileMoneyQuote:
+      allOf:
+        - $ref: '#/components/schemas/FeeQuote'
+        - type: object
+          required: [currency, localCurrency, localFee, rate]
+          properties:
+            currency:
+              $ref: '#/components/schemas/CurrencyCode'
+              description: Devise du portefeuille (frais et montant du compte)
+            localCurrency:
+              type: string
+            localFee:
+              $ref: '#/components/schemas/Decimal'
+              description: Frais dans la devise du pays
+            rate:
+              $ref: '#/components/schemas/Decimal'
+    PartnerCountryFee:
+      type: object
+      required: [tiers, updatedAt, updatedBy]
+      properties:
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeTier'
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          nullable: true
+    PartnerCountry:
+      type: object
+      description: Pays du partenaire, avec le taux de sa devise et ses grilles de frais (D47)
+      required: [code, name, currency, dialCode, networks, home, isActive, rate, fees, available]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        currency:
+          type: string
+        dialCode:
+          type: string
+        networks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartnerNetwork'
+        home:
+          type: boolean
+          description: RDC — toujours active, frais de la grille « Mobile money », pas de taux
+        isActive:
+          type: boolean
+        rate:
+          type: object
+          nullable: true
+          description: Taux « 1 devise du pays → CDF » (null — pas encore saisi)
+          required: [buy, sell, updatedAt]
+          properties:
+            buy:
+              $ref: '#/components/schemas/Decimal'
+            sell:
+              $ref: '#/components/schemas/Decimal'
+            updatedAt:
+              type: string
+              format: date-time
+        fees:
+          type: object
+          required: [DEPOSIT, WITHDRAWAL]
+          properties:
+            DEPOSIT:
+              type: object
+              allOf:
+                - $ref: '#/components/schemas/PartnerCountryFee'
+              nullable: true
+            WITHDRAWAL:
+              type: object
+              allOf:
+                - $ref: '#/components/schemas/PartnerCountryFee'
+              nullable: true
+        available:
+          type: boolean
+          description: Proposé aux clients (actif et taux saisi)
+    UpdatePartnerCountryInput:
+      type: object
+      required: [isActive]
+      properties:
+        isActive:
+          type: boolean
+    PartnerCountryFeesInput:
+      type: object
+      required: [direction, tiers]
+      properties:
+        direction:
+          $ref: '#/components/schemas/MobileMoneyDirection'
+        tiers:
+          type: array
+          description: Montants dans la devise du pays (entiers) ; liste vide = aucun frais
+          items:
+            $ref: '#/components/schemas/FeeTier'
+    PartnerCurrencyRateInput:
+      type: object
+      required: [buy, sell]
+      properties:
+        buy:
+          $ref: '#/components/schemas/Decimal'
+        sell:
+          $ref: '#/components/schemas/Decimal'
     AdjustmentInput:
       type: object
       required: [accountId, currency, direction, amount, reason, idempotencyKey]
@@ -5409,14 +5612,53 @@ components:
     PartnerOperator:
       type: string
       enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY]
+    PartnerNetwork:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          description: Code exact du réseau chez le partenaire (ex. orange_ci)
+        name:
+          type: string
+    MobileMoneyCountry:
+      type: object
+      description: Pays proposé pour le mobile money (D47)
+      required: [code, name, currency, dialCode, networks]
+      properties:
+        code:
+          type: string
+          example: CI
+        name:
+          type: string
+        currency:
+          type: string
+          description: Devise du pays ; le montant payé ou envoyé est dans cette devise
+        dialCode:
+          type: string
+          example: '+225'
+        networks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartnerNetwork'
     MobileMoneyAvailability:
       type: object
-      required: [enabled, currency, operators, testMaxAmount, hosted]
+      required: [enabled, currency, countries, walletCurrencies, operators, testMaxAmount, hosted]
       properties:
         enabled:
           type: boolean
         currency:
           $ref: '#/components/schemas/CurrencyCode'
+        countries:
+          type: array
+          description: Pays ouverts (RDC en premier, puis ceux qui sont actifs et dont la devise a un taux)
+          items:
+            $ref: '#/components/schemas/MobileMoneyCountry'
+        walletCurrencies:
+          type: array
+          description: Portefeuilles que le client peut créditer ou débiter (monnaies actives)
+          items:
+            $ref: '#/components/schemas/CurrencyCode'
         operators:
           type: array
           items:
@@ -5450,17 +5692,28 @@ components:
           $ref: '#/components/schemas/IdempotencyKey'
     SpaceMobileMoneyDepositInput:
       type: object
-      required: [currency, amount, operator, phone, idempotencyKey]
+      required: [currency, amount, phone, idempotencyKey]
       properties:
-        currency:
-          $ref: '#/components/schemas/CurrencyCode'
-        amount:
-          $ref: '#/components/schemas/Decimal'
+        country:
+          type: string
+          default: CD
+          description: Pays du numéro (D47)
+        network:
+          type: string
+          description: Réseau du partenaire (obligatoire hors RDC ; en RDC, l'opérateur suffit)
         operator:
           $ref: '#/components/schemas/PartnerOperator'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+          description: Portefeuille crédité ou débité
+        amount:
+          $ref: '#/components/schemas/Decimal'
+          description: Montant dans la devise du pays (RDC — CDF ; ailleurs, montant entier)
         phone:
           type: string
-          description: Numéro mobile money (E.164 ou format local)
+          description: >-
+            Numéro mobile money. RDC — E.164 ou format local ; autre pays — format international
+            avec l'indicatif du pays (+225…)
         idempotencyKey:
           $ref: '#/components/schemas/IdempotencyKey'
     SpaceMobileMoneyWithdrawalInput:
@@ -5508,6 +5761,13 @@ components:
           accountAmount,
           operator,
           phone,
+          country,
+          network,
+          networkName,
+          localCurrency,
+          localAmount,
+          localFee,
+          rate,
           checkoutUrl,
           failureReason,
           note,
@@ -5539,10 +5799,33 @@ components:
           type: string
           enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
           nullable: true
-          description: Mobile money seulement
+          description: Mobile money en RDC seulement
         phone:
           type: string
           nullable: true
+        country:
+          type: string
+          description: Pays du numéro (D47) ; carte et crypto — CD
+        network:
+          type: string
+          nullable: true
+          description: Réseau du partenaire (null — carte, crypto)
+        networkName:
+          type: string
+          nullable: true
+        localCurrency:
+          type: string
+          description: >-
+            Devise du pays (D47). `currency`, `amount`, `fee`, `accountAmount` restent dans la devise
+            du portefeuille.
+        localAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Montant payé (dépôt) ou reçu par le bénéficiaire (retrait), devise du pays
+        localFee:
+          $ref: '#/components/schemas/Decimal'
+        rate:
+          $ref: '#/components/schemas/Decimal'
+          description: 1 unité de la devise du pays = `rate` unités de la devise du portefeuille
         checkoutUrl:
           type: string
           nullable: true

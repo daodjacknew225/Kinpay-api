@@ -394,6 +394,236 @@ export type HostedMethod = (typeof HOSTED_METHODS)[number];
 /** Devise des dépôts par carte et en crypto : le partenaire ne les accepte qu'en dollars. */
 export const HOSTED_CURRENCY = 'USD';
 
+/** Réseau mobile money du partenaire : code exact attendu par SasPay et nom affiché. */
+export interface PartnerNetwork {
+  code: string;
+  name: string;
+}
+
+/** Pays couvert par le partenaire pour le mobile money (D47). */
+export interface PartnerCountry {
+  /** Code ISO à 2 lettres */
+  code: string;
+  name: string;
+  /** Seule devise acceptée par le partenaire dans ce pays */
+  currency: string;
+  /** Indicatif téléphonique, avec « + » */
+  dialCode: string;
+  networks: readonly PartnerNetwork[];
+}
+
+/** Pays d'origine de KinPay : mobile money en CDF, frais de la grille « Mobile money » (D45). */
+export const HOME_COUNTRY = 'CD';
+
+/**
+ * Pays et réseaux mobile money du partenaire (catalogue SasPay, docs.saspay.me, 11/12/2026), hors
+ * réseaux inactifs et virement bancaire. Hors RDC, le montant est dans la devise du pays et
+ * converti au taux KinPay vers le portefeuille choisi par le client (D47).
+ */
+export const PARTNER_COUNTRIES: readonly PartnerCountry[] = [
+  {
+    code: 'CD',
+    name: 'RD Congo',
+    currency: 'CDF',
+    dialCode: '+243',
+    networks: [
+      { code: 'vodacom_cd', name: 'M-Pesa (Vodacom)' },
+      { code: 'orange_cd', name: 'Orange Money' },
+      { code: 'airtel_cd', name: 'Airtel Money' },
+    ],
+  },
+  {
+    code: 'BJ',
+    name: 'Bénin',
+    currency: 'XOF',
+    dialCode: '+229',
+    networks: [
+      { code: 'celtiis_bj', name: 'Celtiis Cash' },
+      { code: 'moov_bj', name: 'Moov Money' },
+      { code: 'mtn_bj', name: 'MTN MoMo' },
+    ],
+  },
+  {
+    code: 'BF',
+    name: 'Burkina Faso',
+    currency: 'XOF',
+    dialCode: '+226',
+    networks: [
+      { code: 'moov_bf', name: 'Moov Money' },
+      { code: 'orange_bf', name: 'Orange Money' },
+    ],
+  },
+  {
+    code: 'CM',
+    name: 'Cameroun',
+    currency: 'XAF',
+    dialCode: '+237',
+    networks: [
+      { code: 'mtn_cm', name: 'MTN MoMo' },
+      { code: 'orange_cm', name: 'Orange Money' },
+    ],
+  },
+  {
+    code: 'CI',
+    name: 'Côte d’Ivoire',
+    currency: 'XOF',
+    dialCode: '+225',
+    networks: [
+      { code: 'moov_ci', name: 'Moov Money' },
+      { code: 'mtn_ci', name: 'MTN MoMo' },
+      { code: 'orange_ci', name: 'Orange Money' },
+      { code: 'wave_ci', name: 'Wave' },
+    ],
+  },
+  {
+    code: 'GH',
+    name: 'Ghana',
+    currency: 'GHS',
+    dialCode: '+233',
+    networks: [
+      { code: 'mtn_gh', name: 'MTN MoMo' },
+      { code: 'tigo_gh', name: 'AirtelTigo' },
+      { code: 'vodafone_gh', name: 'Vodafone Cash' },
+    ],
+  },
+  {
+    code: 'GN',
+    name: 'Guinée',
+    currency: 'GNF',
+    dialCode: '+224',
+    networks: [{ code: 'mtn_gn', name: 'MTN MoMo' }],
+  },
+  {
+    code: 'KE',
+    name: 'Kenya',
+    currency: 'KES',
+    dialCode: '+254',
+    networks: [{ code: 'mpesa_ke', name: 'M-Pesa' }],
+  },
+  {
+    code: 'MW',
+    name: 'Malawi',
+    currency: 'MWK',
+    dialCode: '+265',
+    networks: [
+      { code: 'airtel_mw', name: 'Airtel Money' },
+      { code: 'tnm_mw', name: 'TNM Mpamba' },
+    ],
+  },
+  {
+    code: 'ML',
+    name: 'Mali',
+    currency: 'XOF',
+    dialCode: '+223',
+    networks: [
+      { code: 'mobi_cash_ml', name: 'Mobi Cash' },
+      { code: 'moov_ml', name: 'Moov Money' },
+      { code: 'orange_ml', name: 'Orange Money' },
+    ],
+  },
+  {
+    code: 'NE',
+    name: 'Niger',
+    currency: 'XOF',
+    dialCode: '+227',
+    networks: [{ code: 'airtel_ne', name: 'Airtel Money' }],
+  },
+  {
+    code: 'NG',
+    name: 'Nigeria',
+    currency: 'NGN',
+    dialCode: '+234',
+    networks: [
+      { code: 'airtel_ng', name: 'Airtel Money' },
+      { code: 'mtn_ng', name: 'MTN MoMo' },
+    ],
+  },
+  {
+    code: 'UG',
+    name: 'Ouganda',
+    currency: 'UGX',
+    dialCode: '+256',
+    networks: [
+      { code: 'airtel_ug', name: 'Airtel Money' },
+      { code: 'mtn_ug', name: 'MTN MoMo' },
+    ],
+  },
+  {
+    code: 'RW',
+    name: 'Rwanda',
+    currency: 'RWF',
+    dialCode: '+250',
+    networks: [
+      { code: 'airtel_rw', name: 'Airtel Money' },
+      { code: 'mtn_rw', name: 'MTN MoMo' },
+    ],
+  },
+  {
+    code: 'SN',
+    name: 'Sénégal',
+    currency: 'XOF',
+    dialCode: '+221',
+    networks: [
+      { code: 'freemoney_sn', name: 'Free Money' },
+      { code: 'orange_sn', name: 'Orange Money' },
+      { code: 'wave_sn', name: 'Wave' },
+      { code: 'wizall_sn', name: 'Wizall' },
+    ],
+  },
+  {
+    code: 'TZ',
+    name: 'Tanzanie',
+    currency: 'TZS',
+    dialCode: '+255',
+    networks: [
+      { code: 'airtel_tz', name: 'Airtel Money' },
+      { code: 'halopesa_tz', name: 'Halopesa' },
+      { code: 'mpesa_tz', name: 'M-Pesa (Vodacom)' },
+      { code: 'tigo_tz', name: 'Tigo Pesa' },
+    ],
+  },
+  {
+    code: 'TG',
+    name: 'Togo',
+    currency: 'XOF',
+    dialCode: '+228',
+    networks: [
+      { code: 'moov_tg', name: 'Moov Money' },
+      { code: 'togocel', name: 'Togocel Money' },
+    ],
+  },
+  {
+    code: 'ZM',
+    name: 'Zambie',
+    currency: 'ZMW',
+    dialCode: '+260',
+    networks: [
+      { code: 'airtel_zm', name: 'Airtel Money' },
+      { code: 'mtn_zm', name: 'MTN MoMo' },
+      { code: 'zamtel_zm', name: 'Zamtel Kwacha' },
+    ],
+  },
+];
+export const PARTNER_COUNTRY_CODES = PARTNER_COUNTRIES.map((c) => c.code);
+
+/** Pays du partenaire par code ISO (undefined s'il n'est pas couvert). */
+export function partnerCountry(code: string): PartnerCountry | undefined {
+  return PARTNER_COUNTRIES.find((c) => c.code === code);
+}
+
+/** Réseau RDC du partenaire ↔ opérateur KinPay (D45). */
+export const HOME_NETWORK_OPERATORS: Record<string, PartnerOperator> = {
+  vodacom_cd: 'MPESA',
+  orange_cd: 'ORANGE_MONEY',
+  airtel_cd: 'AIRTEL_MONEY',
+};
+
+/**
+ * Décimales des montants dans la devise d'un pays hors RDC : montants entiers (les opérateurs ne
+ * gèrent pas les centimes pour ces devises).
+ */
+export const FOREIGN_AMOUNT_DECIMALS = 0;
+
 /**
  * Opérateur probable d'un numéro congolais (E.164), d'après son préfixe : 81-83 Vodacom (M-Pesa),
  * 80, 84, 85, 89 Orange, 97-99 Airtel, 90-91 Africell. Le titulaire peut toujours le corriger.
