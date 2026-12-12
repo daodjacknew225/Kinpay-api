@@ -451,3 +451,9 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Vérification toutes les 6 h (première une minute après le démarrage) ; une ligne d'historique (source API) n'est ajoutée que si le cours change, avec une entrée au journal d'audit par mise à jour. Fournisseur injoignable : les derniers cours restent en vigueur, l'échec est affiché dans la console, avec une alerte après 3 jours sans mise à jour.
 - Console : activer / désactiver, marge (0 à 20 %), « Mettre à jour maintenant » (`GET`/`PUT /settings/rate-automation`, `POST /settings/rate-automation/run`). Activés, un cours saisi à la main est remplacé à la mise à jour suivante : pour garder un cours manuel, désactiver les cours automatiques.
 - Réglages dans la table clé / valeur `parametres_site` (clés `rates.auto.*`, jamais exposées au site public) : pas de migration.
+
+## D49 — Rubriques « Mobile money » et « Crypto money »
+
+- Demande du porteur du projet (12/12/2026) : dans l'espace client, « Mobile money » et « Crypto money » ouvrent chacune une page à deux choix, « Ajouter de l'argent » et « Envoyer de l'argent » (menu et actions rapides de l'accueil). « Vers mobile money » rejoint la rubrique Mobile money.
+- Routes : `/mobile-money` (choix), `/mobile-money/ajouter` (mobile money seul : pays, réseau, portefeuille), `/mobile-money/envoyer` ; `/crypto` (choix), `/crypto/ajouter` (crypto seule, en dollars). « Ajouter de l'argent » reste dans le menu avec tous les moyens (mobile money, carte bancaire, crypto) ; la carte bancaire n'est que là.
+- Crypto : le dépôt crédite le **portefeuille en dollars** (pas de portefeuille crypto). L'envoi vers une adresse externe est affiché « Bientôt » : SasPay ne fait que des envois mobile money ; il faudra un partenaire crypto (choix du porteur), avec la sélection de la cryptomonnaie, du réseau et la vérification de l'adresse.
