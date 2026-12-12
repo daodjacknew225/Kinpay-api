@@ -781,13 +781,24 @@ export interface SavedRecipientDto {
 
 /** Disponibilité du mobile money par le partenaire, pour l'affichage des écrans. */
 /** Pays proposé au client pour le mobile money (D47) : RDC d'abord, puis les pays ouverts. */
+/** Réseau d'un pays, avec son ouverture chez le partenaire pour ce compte marchand (D47). */
+export interface MobileMoneyNetworkDto extends PartnerNetwork {
+  /** Ouvert à l'ajout d'argent. */
+  deposit: boolean;
+  /** Ouvert à l'envoi vers mobile money. */
+  withdrawal: boolean;
+  /** Code de paiement à générer sur le téléphone avant de payer (Orange Côte d'Ivoire…). */
+  otpRequired: boolean;
+  otpInstructions: string | null;
+}
+
 export interface MobileMoneyCountryDto {
   code: string;
   name: string;
   /** Devise du pays : le montant payé ou envoyé est dans cette devise. */
   currency: string;
   dialCode: string;
-  networks: PartnerNetwork[];
+  networks: MobileMoneyNetworkDto[];
 }
 
 export interface MobileMoneyAvailabilityDto {

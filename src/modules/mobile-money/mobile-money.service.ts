@@ -109,6 +109,16 @@ function config(): PartnerConfig {
   return cfg;
 }
 
+/** Pays dont au moins un réseau est ouvert (la RD Congo toujours). */
+function countriesWithNetworks(
+  list: PartnerCountry[],
+  rates: Map<string, partner.PartnerNetworkRate> | null,
+): MobileMoneyCountryDto[] {
+  return list
+    .map((c) => countryDto(c, rates))
+    .filter((c) => c.code === HOME_COUNTRY || c.networks.some((n) => n.deposit || n.withdrawal));
+}
+
 export async function availability(): Promise<MobileMoneyAvailabilityDto> {
   const cfg = partner.partnerConfig();
   const db = prisma();
@@ -134,7 +144,7 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
   return {
     enabled: !!cfg,
     currency: PARTNER_CURRENCY,
-    countries: cfg ? [home, ...open].map(countryDto) : [],
+    countries: cfg ? countriesWithNetworks([home, ...open], await networkRates()) : [],
     walletCurrencies: currencies
       .map((c) => c.code)
       .filter((c) => (MOBILE_MONEY_WALLET_CURRENCIES as readonly string[]).includes(c)),
@@ -148,13 +158,88 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
   };
 }
 
-function countryDto(c: PartnerCountry): MobileMoneyCountryDto {
+// ── Réseaux ouverts chez le partenaire (D47) ───────────────────
+
+/** Réseaux pour lesquels SasPay demande un code de paiement avant de payer (repli hors ligne). */
+const OTP_NETWORKS: Record<string, string | null> = {
+  orange_ci:
+    'Sur votre téléphone, composez #144*82# puis choisissez l’option 2 pour obtenir votre code de paiement.',
+  orange_bf: null,
+};
+const NETWORK_RATES_TTL_MS = 15 * 60 * 1000;
+let networkCache: { at: number; rates: Map<string, partner.PartnerNetworkRate> | null } | null =
+  null;
+
+/** Réservé aux tests. */
+export function clearNetworkCache(): void {
+  networkCache = null;
+}
+
+/**
+ * Ouverture des réseaux pour ce compte marchand, gardée 15 min. Null si le partenaire ne répond
+ * pas : tous les réseaux du catalogue sont alors proposés (le partenaire refusera au besoin).
+ */
+async function networkRates(): Promise<Map<string, partner.PartnerNetworkRate> | null> {
+  const cfg = partner.partnerConfig();
+  if (!cfg) return null;
+  if (networkCache && Date.now() - networkCache.at < NETWORK_RATES_TTL_MS) {
+    return networkCache.rates;
+  }
+  let rates: Map<string, partner.PartnerNetworkRate> | null = null;
+  try {
+    rates = new Map((await partner.networkRates(cfg)).map((r) => [r.network, r]));
+  } catch (err) {
+    logger.warn({ err: (err as Error).message }, 'Réseaux SasPay : liste indisponible');
+  }
+  networkCache = { at: Date.now(), rates };
+  return rates;
+}
+
+/** État d'un réseau : ouvert au dépôt, au retrait, code de paiement. */
+function networkState(code: string, rates: Map<string, partner.PartnerNetworkRate> | null) {
+  if (!rates) {
+    const otp = code in OTP_NETWORKS;
+    return {
+      deposit: true,
+      withdrawal: true,
+      otpRequired: otp,
+      otpInstructions: otp ? (OTP_NETWORKS[code] ?? null) : null,
+    };
+  }
+  const r = rates.get(code);
+  return {
+    deposit: r?.deposit ?? false,
+    withdrawal: r?.withdrawal ?? false,
+    otpRequired: r?.otpRequired ?? false,
+    otpInstructions: r?.otpInstructions ?? null,
+  };
+}
+
+/** Réseau fermé chez le partenaire, ou code de paiement manquant : refus avant tout envoi. */
+async function checkNetworkOpen(
+  network: string,
+  direction: MobileMoneyDirection,
+  otp: string | undefined,
+): Promise<void> {
+  const state = networkState(network, await networkRates());
+  if (!(direction === 'DEPOSIT' ? state.deposit : state.withdrawal)) {
+    throw AppError.badRequest('MOBILE_MONEY_NETWORK_UNAVAILABLE');
+  }
+  if (direction === 'DEPOSIT' && state.otpRequired && !otp) {
+    throw AppError.badRequest('MOBILE_MONEY_OTP_REQUIRED');
+  }
+}
+
+function countryDto(
+  c: PartnerCountry,
+  rates: Map<string, partner.PartnerNetworkRate> | null,
+): MobileMoneyCountryDto {
   return {
     code: c.code,
     name: c.name,
     currency: c.currency,
     dialCode: c.dialCode,
-    networks: c.networks.map((n) => ({ ...n })),
+    networks: c.networks.map((n) => ({ ...n, ...networkState(n.code, rates) })),
   };
 }
 
@@ -480,6 +565,8 @@ interface OperationRequest {
   amount: string;
   phone: string;
   note?: string | undefined;
+  /** Code de paiement pré-généré (dépôt, réseaux qui l'exigent). */
+  otp?: string | undefined;
   idempotencyKey: string;
 }
 
@@ -504,6 +591,7 @@ export async function requestDeposit(
   const cfg = config();
   const country = await openCountry(prisma(), input.country);
   const { network, operator } = resolveNetwork(country, input.network, input.operator);
+  await checkNetworkOpen(network, 'DEPOSIT', input.otp);
   const local = await localMoney(prisma(), country);
   return createDeposit(
     {
@@ -519,6 +607,7 @@ export async function requestDeposit(
       note: input.note ?? null,
       idempotencyKey: input.idempotencyKey,
       returnOrigin: null,
+      otp: input.otp ?? null,
       guard: (c) => checkGuards(cfg, c.wallet.code, c.amount, input.phone),
     },
     ctx,
@@ -594,6 +683,8 @@ async function createDeposit(
     returnOrigin: string | null;
     /** Garde-fous de recette, sur la contre-valeur (mobile money). */
     guard: ((c: Conversion) => void) | null;
+    /** Code de paiement pré-généré, transmis au partenaire, jamais enregistré. */
+    otp?: string | null;
   },
   ctx: RequestContext,
 ): Promise<OperationRow> {
@@ -651,7 +742,7 @@ async function createDeposit(
       return created;
     }),
   );
-  await submit(op.id);
+  await submit(op.id, d.otp ?? null);
   return load(op.id);
 }
 
@@ -700,6 +791,7 @@ export async function requestWithdrawal(
   const cfg = config();
   const country = await openCountry(prisma(), input.country);
   const { network, operator } = resolveNetwork(country, input.network, input.operator);
+  await checkNetworkOpen(network, 'WITHDRAWAL', undefined);
   const local = await localMoney(prisma(), country);
   const localAmount = toAmount(input.amount, local.decimals);
   const already = await existingRequest(input.idempotencyKey, {
@@ -821,7 +913,7 @@ export function defaultReturnUrl(operationId: string, origin = env().WEB_ORIGIN)
  * une coupure ne crée pas de doublon). Refus définitif → échec ; partenaire injoignable → la
  * vérification périodique renverra la demande.
  */
-async function submit(id: string): Promise<void> {
+async function submit(id: string, otp: string | null = null): Promise<void> {
   const cfg = partner.partnerConfig();
   if (!cfg) return;
   const op = await prisma().mobileMoneyOperation.findUniqueOrThrow({
@@ -846,7 +938,9 @@ async function submit(id: string): Promise<void> {
             {
               amount,
               currency,
+              country: op.country,
               network,
+              otp,
               // Carte et crypto : pas de numéro à débiter, celui du titulaire est transmis
               phone: op.phone ?? op.account.phone,
               email: customerEmail(op.account),
@@ -865,6 +959,7 @@ async function submit(id: string): Promise<void> {
             {
               amount,
               currency,
+              country: op.country,
               network,
               phone: op.phone ?? '',
               description: 'KinPay Cash : retrait vers mobile money',
@@ -906,7 +1001,10 @@ function refusal(err: partner.PartnerRejected, method: PartnerMethod): string {
   const known: Record<string, string> = {
     insufficient_balance: 'Solde insuffisant chez le partenaire de paiement.',
     invalid_customer: 'Numéro refusé par l’opérateur.',
-    invalid_method: 'Opérateur indisponible.',
+    invalid_method:
+      'Ce réseau n’est pas ouvert pour le moment chez notre partenaire. Choisissez un autre réseau.',
+    prepayment_otp_missing:
+      'Code de paiement manquant : générez-le sur votre téléphone puis réessayez.',
     no_route_available: 'Opérateur momentanément indisponible.',
     ip_not_whitelisted: 'Serveur non autorisé chez le partenaire (liste blanche IP).',
     payout_not_enabled: 'Retraits non activés chez le partenaire.',

@@ -169,7 +169,11 @@ interface RawTransaction {
 export interface CollectInput {
   amount: string;
   currency: string;
+  /** Pays du réseau (D47) : SasPay refuse un réseau hors de son pays (invalid_method). */
+  country: string;
   network: string;
+  /** Code de paiement généré par le client avant de payer (Orange Côte d'Ivoire, Burkina). */
+  otp?: string | null;
   phone: string;
   email: string;
   firstName: string;
@@ -196,8 +200,9 @@ export async function collect(
     {
       amount: input.amount,
       currency: input.currency,
-      country: 'CD',
+      country: input.country,
       network: input.network,
+      ...(input.otp ? { otp: input.otp } : {}),
       description: input.description,
       // Obligatoire pour la carte et la crypto : retour chez KinPay après paiement (D46)
       ...(input.returnUrl ? { return_url: input.returnUrl } : {}),
@@ -219,6 +224,8 @@ export async function collect(
 export interface PayoutInput {
   amount: string;
   currency: string;
+  /** Pays du réseau (D47). */
+  country: string;
   network: string;
   phone: string;
   description: string;
@@ -241,7 +248,7 @@ export async function payout(
     {
       amount: input.amount,
       currency: input.currency,
-      country: 'CD',
+      country: input.country,
       method: input.network,
       description: input.description,
       customer: { phone: input.phone },
@@ -253,6 +260,40 @@ export async function payout(
   );
   if (!data.id) throw new PartnerUnavailable('Réponse SasPay sans identifiant.');
   return { id: data.id, status: toStatus(data.status), checkoutUrl: null };
+}
+
+/** Ouverture d'un réseau chez le partenaire, pour ce compte marchand (GET /pricing/my-rates/). */
+export interface PartnerNetworkRate {
+  network: string;
+  country: string;
+  deposit: boolean;
+  withdrawal: boolean;
+  /** Code de paiement à générer avant de payer, et comment l'obtenir. */
+  otpRequired: boolean;
+  otpInstructions: string | null;
+}
+
+interface RawRate {
+  country_code?: string;
+  network_code?: string;
+  payin?: { available?: boolean; otp_required?: boolean; otp_instructions?: string } | null;
+  payout?: { available?: boolean } | null;
+}
+
+/** Réseaux ouverts pour ce compte marchand, par sens, avec l'OTP pré-paiement éventuel (D47). */
+export async function networkRates(cfg: PartnerConfig): Promise<PartnerNetworkRate[]> {
+  const data = await call<RawRate[]>(cfg, 'GET', '/pricing/my-rates/');
+  if (!Array.isArray(data)) throw new PartnerUnavailable('Réponse SasPay inattendue (tarifs).');
+  return data
+    .filter((r) => r.network_code)
+    .map((r) => ({
+      network: r.network_code!,
+      country: r.country_code ?? '',
+      deposit: r.payin?.available === true,
+      withdrawal: r.payout?.available === true,
+      otpRequired: r.payin?.otp_required === true,
+      otpInstructions: r.payin?.otp_instructions?.trim() || null,
+    }));
 }
 
 /** Statut réel d'une opération, revérifié par le partenaire auprès de l'opérateur. */

@@ -441,6 +441,7 @@ Pages « Bientôt disponible » : `/agent`, `/client`, `/admin/support`, `/admin
 - Console : `GET /settings/partner-countries`, `PATCH /settings/partner-countries/:code` (activer), `PUT /settings/partner-countries/:code/fees`, `POST /settings/partner-currencies/:code/rate`.
 - Recette : la liste de numéros `SASPAY_TEST_ALLOWED_PHONES` devient **facultative** (vide = tous les numéros) ; les plafonds restent (`SASPAY_TEST_MAX_AMOUNT` en CDF, `SASPAY_TEST_MAX_AMOUNT_USD` en USD, appliqués au montant côté portefeuille).
 - Migration `20261211200000_paiement_pays`.
+- Correctif (12/12/2026) : le **pays de l'opération** est transmis à SasPay (encaissement et envoi) ; il était figé à `CD`, d'où le refus `invalid_method` (« Opérateur indisponible ») pour Orange Côte d'Ivoire. Réseaux proposés = ceux **ouverts sur le compte** SasPay dans le sens de l'opération (`GET /pricing/my-rates/`, cache 15 min, catalogue si l'appel échoue) ; un pays hors RD Congo sans réseau ouvert est masqué. Orange Côte d'Ivoire et Orange Burkina exigent un **code de paiement** généré par le client (CI : `#144*82#`, option 2) : saisi à l'étape « Vérification », transmis à SasPay, jamais enregistré.
 
 ## D48 — Cours automatiques (marché ± marge)
 

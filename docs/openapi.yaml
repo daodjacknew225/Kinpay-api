@@ -5724,7 +5724,30 @@ components:
         networks:
           type: array
           items:
-            $ref: '#/components/schemas/PartnerNetwork'
+            $ref: '#/components/schemas/MobileMoneyNetwork'
+    MobileMoneyNetwork:
+      type: object
+      description: Réseau d'un pays et son ouverture chez le partenaire pour ce compte marchand (D47)
+      required: [code, name, deposit, withdrawal, otpRequired, otpInstructions]
+      properties:
+        code:
+          type: string
+          example: orange_ci
+        name:
+          type: string
+          example: Orange Money
+        deposit:
+          type: boolean
+          description: Ouvert à l'ajout d'argent
+        withdrawal:
+          type: boolean
+          description: Ouvert à l'envoi vers mobile money
+        otpRequired:
+          type: boolean
+          description: Code de paiement à générer sur le téléphone avant de payer
+        otpInstructions:
+          type: string
+          nullable: true
     MobileMoneyAvailability:
       type: object
       required: [enabled, currency, countries, walletCurrencies, operators, testMaxAmount, hosted]
@@ -5778,6 +5801,9 @@ components:
       type: object
       required: [currency, amount, phone, idempotencyKey]
       properties:
+        otp:
+          type: string
+          description: Code de paiement pré-généré (réseaux qui l'exigent, ex. Orange Côte d'Ivoire) ; jamais enregistré
         country:
           type: string
           default: CD

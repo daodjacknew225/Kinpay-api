@@ -85,8 +85,17 @@ const spaceMobileMoneyFields = {
   phone: z.string({ error: 'Le numéro de téléphone est obligatoire.' }).transform(normalizePhone),
   idempotencyKey: idempotencyKeySchema,
 };
+/** Code de paiement pré-généré (Orange Côte d'Ivoire, Burkina) : jamais enregistré. */
+const otpSchema = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z
+    .string()
+    .trim()
+    .regex(/^[0-9A-Za-z]{3,12}$/, 'Code de paiement invalide.')
+    .optional(),
+);
 export const spaceMobileMoneyDepositSchema = z
-  .object(spaceMobileMoneyFields)
+  .object({ ...spaceMobileMoneyFields, otp: otpSchema })
   .superRefine(checkCountryPhone);
 export type SpaceMobileMoneyDepositInput = z.infer<typeof spaceMobileMoneyDepositSchema>;
 

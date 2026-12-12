@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type {
   AdminMobileMoneyOperationDto,
   LedgerCheckDto,
+  MobileMoneyAvailabilityDto,
   MobileMoneyOperationDto,
   PartnerCountryDto,
   MobileMoneyOperationListResponse,
@@ -12,7 +13,7 @@ import { resetEnvCache } from '../src/config/env';
 import { hashPassword } from '../src/lib/crypto';
 import { disconnectPrisma } from '../src/lib/prisma';
 import { setPartnerFetch } from '../src/lib/saspay';
-import { sweep } from '../src/modules/mobile-money/mobile-money.service';
+import { clearNetworkCache, sweep } from '../src/modules/mobile-money/mobile-money.service';
 import { app, auditCount, db, loginAs, resetDb } from './helpers';
 
 const WEBHOOK_SECRET = 'whsec_test_kinpay_0123456789';
@@ -31,10 +32,21 @@ const partner = {
   /** Réponse forcée au prochain envoi (refus, panne). */
   next: null as { status: number; body: unknown } | null,
   down: false,
+  /** Réponse de GET /pricing/my-rates/ (null : liste indisponible, catalogue proposé). */
+  rates: null as unknown[] | null,
 };
 
 function fakeFetch(url: string, init: RequestInit): Promise<Response> {
   const path = url.replace(/^https?:\/\/[^/]+\/api\/v1/, '');
+  if (path.startsWith('/pricing/my-rates/')) {
+    const body = partner.rates ?? { success: false, error: { code: 'not_found', message: '—' } };
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status: partner.rates ? 200 : 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  }
   partner.calls.push({ method: init.method ?? 'GET', path });
   if (partner.down) return Promise.reject(new Error('ECONNREFUSED'));
   const json = (status: number, body: unknown) =>
@@ -95,6 +107,8 @@ beforeEach(async () => {
   partner.calls.length = 0;
   partner.next = null;
   partner.down = false;
+  partner.rates = null;
+  clearNetworkCache();
   setPartnerFetch(fakeFetch);
   configure();
 });
@@ -734,6 +748,8 @@ describe('Mobile money par SasPay (D45)', () => {
       network: 'orange_ci',
       operator: undefined,
       currency: 'USD',
+      // Orange Côte d'Ivoire : code de paiement généré par le client avant de payer
+      otp: '4821',
     });
     expect(res.status).toBe(201);
     const op = res.body as MobileMoneyOperationDto;
@@ -755,7 +771,9 @@ describe('Mobile money par SasPay (D45)', () => {
     expect(partner.ops.get('sp_1')!.body).toMatchObject({
       amount: '10000',
       currency: 'XOF',
+      country: 'CI',
       network: 'orange_ci',
+      otp: '4821',
       customer: { phone: '+2250701020304' },
     });
     partner.ops.get('sp_1')!.status = 'SUCCESS';
@@ -784,6 +802,7 @@ describe('Mobile money par SasPay (D45)', () => {
     expect(partner.ops.get('sp_2')!.body).toMatchObject({
       amount: '1000',
       currency: 'XOF',
+      country: 'CI',
       method: 'wave_ci',
     });
     await ledgerBalanced(admin);
@@ -816,6 +835,80 @@ describe('Mobile money par SasPay (D45)', () => {
         .code,
     ).toBe('MOBILE_MONEY_COUNTRY_UNAVAILABLE');
     expect(await available()).not.toContain('CI');
+  });
+
+  it('réseaux ouverts chez le partenaire (D47) : réseau fermé refusé, code de paiement exigé', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await request(app)
+      .post('/api/admin/settings/partner-currencies/XOF/rate')
+      .set(admin)
+      .send({ buy: '4.5', sell: '5' })
+      .expect(204);
+    const rate = (country: string, network: string, payin: object, payout: object) => ({
+      country_code: country,
+      network_code: network,
+      payin: { available: false, otp_required: false, otp_instructions: '', ...payin },
+      payout: { available: false, ...payout },
+    });
+    partner.rates = [
+      rate('CD', 'vodacom_cd', { available: true }, { available: true }),
+      rate(
+        'CI',
+        'orange_ci',
+        { available: true, otp_required: true, otp_instructions: 'Composez #144*82#, option 2.' },
+        {},
+      ),
+      rate('CI', 'wave_ci', {}, { available: true }),
+    ];
+    const res = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
+    const countries = res.body.countries as MobileMoneyAvailabilityDto['countries'];
+    // Seuls les pays avec un réseau ouvert : RD Congo et Côte d'Ivoire
+    expect(countries.map((c) => c.code)).toEqual(['CD', 'CI']);
+    const ci = countries.find((c) => c.code === 'CI')!;
+    expect(ci.networks.find((n) => n.code === 'orange_ci')).toEqual({
+      code: 'orange_ci',
+      name: 'Orange Money',
+      deposit: true,
+      withdrawal: false,
+      otpRequired: true,
+      otpInstructions: 'Composez #144*82#, option 2.',
+    });
+    expect(ci.networks.find((n) => n.code === 'mtn_ci')).toMatchObject({
+      deposit: false,
+      withdrawal: false,
+    });
+    expect(countries[0]!.networks.find((n) => n.code === 'airtel_cd')).toMatchObject({
+      deposit: false,
+    });
+
+    const ciDeposit = { country: 'CI', operator: undefined, currency: 'CDF' };
+    const code = async (r: ReturnType<typeof deposit>) =>
+      ((await r).body as { error?: { code: string } }).error?.code;
+    expect(
+      await code(deposit(grace.auth, '+2250701020304', { ...ciDeposit, network: 'mtn_ci' })),
+    ).toBe('MOBILE_MONEY_NETWORK_UNAVAILABLE');
+    expect(
+      await code(deposit(grace.auth, '+2250701020304', { ...ciDeposit, network: 'orange_ci' })),
+    ).toBe('MOBILE_MONEY_OTP_REQUIRED');
+    expect(await code(deposit(grace.auth, grace.account.phone, { operator: 'AIRTEL_MONEY' }))).toBe(
+      'MOBILE_MONEY_NETWORK_UNAVAILABLE',
+    );
+    // Wave : ouvert au retrait seulement
+    expect(
+      await code(deposit(grace.auth, '+2250701020304', { ...ciDeposit, network: 'wave_ci' })),
+    ).toBe('MOBILE_MONEY_NETWORK_UNAVAILABLE');
+    expect(partner.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+    // Code saisi : la demande part, avec le code
+    const ok = await deposit(grace.auth, '+2250701020304', {
+      ...ciDeposit,
+      network: 'orange_ci',
+      amount: '1000',
+      otp: '4821',
+    });
+    expect(ok.status).toBe(201);
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({ country: 'CI', otp: '4821' });
   });
 
   it('console : un dépôt manuel ne peut pas prendre le canal carte ou crypto', async () => {
