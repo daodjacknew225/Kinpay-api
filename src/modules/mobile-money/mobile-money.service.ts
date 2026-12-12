@@ -22,7 +22,6 @@ import {
   HOME_COUNTRY,
   HOME_NETWORK_OPERATORS,
   HOSTED_CURRENCY,
-  MOBILE_MONEY_WALLET_CURRENCIES,
   HOSTED_METHODS,
   PARTNER_COUNTRIES,
   PARTNER_CURRENCY,
@@ -145,9 +144,10 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
     enabled: !!cfg,
     currency: PARTNER_CURRENCY,
     countries: cfg ? countriesWithNetworks([home, ...open], await networkRates()) : [],
+    // Toutes les monnaies actives convertibles (cours saisi ou automatique, D48)
     walletCurrencies: currencies
       .map((c) => c.code)
-      .filter((c) => (MOBILE_MONEY_WALLET_CURRENCIES as readonly string[]).includes(c)),
+      .filter((c) => c === PARTNER_CURRENCY || ratedCodes.has(c)),
     operators: [...PARTNER_OPERATORS],
     testMaxAmount: cfg?.maxAmount != null ? String(cfg.maxAmount) : null,
     hosted: {
@@ -252,21 +252,20 @@ function partnerOperator(operator: string): PartnerOperator {
 
 /**
  * Garde-fous d'un environnement de test branché sur l'API réelle (argent réel) : contre-valeur
- * plafonnée dans la devise du portefeuille (CDF ou USD), numéros autorisés si une liste est donnée.
+ * plafonnée dans la devise du portefeuille (CDF ou USD ; autre monnaie : sa contre-valeur en CDF
+ * sous le plafond en CDF), numéros autorisés si une liste est donnée.
  */
-function checkGuards(
-  cfg: PartnerConfig,
-  walletCurrency: string,
-  amount: Prisma.Decimal,
-  phone: string,
-): void {
+function checkGuards(cfg: PartnerConfig, c: Conversion, phone: string): void {
   if (cfg.maxAmount != null) {
-    const cap =
-      walletCurrency === PARTNER_CURRENCY
-        ? cfg.maxAmount
-        : walletCurrency === HOSTED_CURRENCY
-          ? cfg.maxAmountUsd
-          : null;
+    const code = c.wallet.code;
+    let amount = c.amount;
+    let cap: Prisma.Decimal.Value | null = null;
+    if (code === HOSTED_CURRENCY) cap = cfg.maxAmountUsd;
+    else if (code === PARTNER_CURRENCY) cap = cfg.maxAmount;
+    else if (c.walletCdf) {
+      cap = cfg.maxAmount;
+      amount = c.amount.times(c.walletCdf);
+    }
     if (cap == null || amount.greaterThan(cap)) {
       throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
     }
@@ -392,6 +391,8 @@ interface Conversion {
   amount: Prisma.Decimal;
   /** Frais dans la devise du portefeuille */
   fee: Prisma.Decimal;
+  /** 1 unité du portefeuille en CDF (cours de vente), null si inconnu */
+  walletCdf: Prisma.Decimal | null;
 }
 
 /**
@@ -406,10 +407,6 @@ async function convert(
   localAmount: Prisma.Decimal,
   walletCurrency: string,
 ): Promise<Conversion> {
-  // Francs ou dollars seulement (D47), même si d'autres monnaies sont actives
-  if (!(MOBILE_MONEY_WALLET_CURRENCIES as readonly string[]).includes(walletCurrency)) {
-    throw AppError.badRequest('WALLET_CURRENCY_INVALID');
-  }
   const wallet = await operationCurrency(tx, walletCurrency);
   const localFee =
     country.code === HOME_COUNTRY
@@ -419,8 +416,9 @@ async function convert(
     throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
   }
   const rate = await conversionRate(tx, direction, local.code, wallet.code);
+  const walletCdf = (await cdfRate(tx, wallet.code))?.sell ?? null;
   if (local.code === wallet.code) {
-    return { wallet, localFee, rate, amount: localAmount, fee: localFee };
+    return { wallet, localFee, rate, amount: localAmount, fee: localFee, walletCdf };
   }
   const dp = wallet.decimals;
   if (direction === 'DEPOSIT') {
@@ -430,14 +428,14 @@ async function convert(
       .times(rate)
       .toDecimalPlaces(dp, Prisma.Decimal.ROUND_DOWN);
     if (!credited.greaterThan(0)) throw AppError.badRequest('MOBILE_MONEY_AMOUNT_TOO_SMALL');
-    return { wallet, localFee, rate, amount: gross, fee: gross.minus(credited) };
+    return { wallet, localFee, rate, amount: gross, fee: gross.minus(credited), walletCdf };
   }
   const gross = localAmount.times(rate).toDecimalPlaces(dp, Prisma.Decimal.ROUND_UP);
   const debited = localAmount
     .plus(localFee)
     .times(rate)
     .toDecimalPlaces(dp, Prisma.Decimal.ROUND_UP);
-  return { wallet, localFee, rate, amount: gross, fee: debited.minus(gross) };
+  return { wallet, localFee, rate, amount: gross, fee: debited.minus(gross), walletCdf };
 }
 
 /** Champs « côté pays » d'une opération : seulement quand la devise diffère du portefeuille. */
@@ -608,7 +606,7 @@ export async function requestDeposit(
       idempotencyKey: input.idempotencyKey,
       returnOrigin: null,
       otp: input.otp ?? null,
-      guard: (c) => checkGuards(cfg, c.wallet.code, c.amount, input.phone),
+      guard: (c) => checkGuards(cfg, c, input.phone),
     },
     ctx,
   );
@@ -755,7 +753,7 @@ async function hostedConversion(
   const wallet = await operationCurrency(tx, HOSTED_CURRENCY);
   const fee = await operationFee(tx, DEPOSIT_FEE[method], wallet, amount);
   if (fee.greaterThanOrEqualTo(amount)) throw AppError.conflict('FEE_EXCEEDS_AMOUNT');
-  return { wallet, localFee: fee, rate: ONE, amount, fee };
+  return { wallet, localFee: fee, rate: ONE, amount, fee, walletCdf: null };
 }
 
 /** Nom du réseau d'une opération : opérateur en RDC, réseau du catalogue ailleurs. */
@@ -807,7 +805,7 @@ export async function requestWithdrawal(
         await tx.account.findUnique({ where: { id: input.accountId } }),
       );
       const c = await convert(tx, 'WITHDRAWAL', country, local, localAmount, input.currency);
-      checkGuards(cfg, c.wallet.code, c.amount, input.phone);
+      checkGuards(cfg, c, input.phone);
       const { amount, fee, wallet: currency } = c;
       const wallet = await ensureWallet(tx, { accountId: account.id }, currency.code);
       const partnerWallet = await ensureWallet(

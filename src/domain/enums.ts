@@ -393,8 +393,6 @@ export const HOSTED_METHODS = ['CARD', 'CRYPTO'] as const satisfies readonly Par
 export type HostedMethod = (typeof HOSTED_METHODS)[number];
 /** Devise des dépôts par carte et en crypto : le partenaire ne les accepte qu'en dollars. */
 export const HOSTED_CURRENCY = 'USD';
-/** Portefeuilles crédités ou débités par le mobile money (D47) : francs ou dollars. */
-export const MOBILE_MONEY_WALLET_CURRENCIES = [PARTNER_CURRENCY, HOSTED_CURRENCY] as const;
 
 /** Réseau mobile money du partenaire : code exact attendu par SasPay et nom affiché. */
 export interface PartnerNetwork {
