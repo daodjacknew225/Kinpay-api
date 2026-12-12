@@ -428,6 +428,15 @@ describe('Mobile money par SasPay (D45)', () => {
     expect((await deposit(grace.auth, phone, { currency: 'XOF' })).body.error.code).toBe(
       'WALLET_CURRENCY_INVALID',
     );
+    // Autre monnaie active (euro) : pas de mobile money vers ce portefeuille
+    await db.currency.create({
+      data: { code: 'EUR', name: 'Euro', symbol: '€', decimals: 2, kind: 'FIAT', isActive: true },
+    });
+    expect((await deposit(grace.auth, phone, { currency: 'EUR' })).body.error.code).toBe(
+      'WALLET_CURRENCY_INVALID',
+    );
+    const offered = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
+    expect(offered.body.walletCurrencies).toEqual(['CDF', 'USD']);
     // Portefeuille en dollars sans taux USD → CDF : conversion impossible
     expect((await deposit(grace.auth, phone, { currency: 'USD' })).body.error.code).toBe(
       'MOBILE_MONEY_RATE_MISSING',

@@ -22,6 +22,7 @@ import {
   HOME_COUNTRY,
   HOME_NETWORK_OPERATORS,
   HOSTED_CURRENCY,
+  MOBILE_MONEY_WALLET_CURRENCIES,
   HOSTED_METHODS,
   PARTNER_COUNTRIES,
   PARTNER_CURRENCY,
@@ -134,7 +135,9 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
     enabled: !!cfg,
     currency: PARTNER_CURRENCY,
     countries: cfg ? [home, ...open].map(countryDto) : [],
-    walletCurrencies: currencies.map((c) => c.code),
+    walletCurrencies: currencies
+      .map((c) => c.code)
+      .filter((c) => (MOBILE_MONEY_WALLET_CURRENCIES as readonly string[]).includes(c)),
     operators: [...PARTNER_OPERATORS],
     testMaxAmount: cfg?.maxAmount != null ? String(cfg.maxAmount) : null,
     hosted: {
@@ -318,6 +321,10 @@ async function convert(
   localAmount: Prisma.Decimal,
   walletCurrency: string,
 ): Promise<Conversion> {
+  // Francs ou dollars seulement (D47), même si d'autres monnaies sont actives
+  if (!(MOBILE_MONEY_WALLET_CURRENCIES as readonly string[]).includes(walletCurrency)) {
+    throw AppError.badRequest('WALLET_CURRENCY_INVALID');
+  }
   const wallet = await operationCurrency(tx, walletCurrency);
   const localFee =
     country.code === HOME_COUNTRY
