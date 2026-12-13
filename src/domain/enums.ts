@@ -402,6 +402,8 @@ export const HOSTED_CURRENCY = 'USD';
  * une adresse externe, montants en dollars, portefeuille en dollars.
  */
 export const CRYPTO_CURRENCY = 'USD';
+/** Minimum d'un dépôt en crypto chez Fondeka (en dessous, la facture est refusée). */
+export const CRYPTO_DEPOSIT_MIN = '10';
 
 /** Réseau blockchain : nom affiché, format d'adresse (contrôle avant envoi) et exemple. */
 export interface CryptoNetwork {

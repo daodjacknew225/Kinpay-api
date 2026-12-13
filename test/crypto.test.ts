@@ -271,13 +271,22 @@ describe('Crypto money par Fondeka (D50)', () => {
     ).toMatchObject({ enabled: false });
     configure({
       FONDEKA_API_KEY: 'fdk_biz_live_kinpay_0123456789',
-      FONDEKA_TEST_MAX_AMOUNT_USD: '5',
+      FONDEKA_TEST_MAX_AMOUNT_USD: '15',
     });
     const on = await request(app).get('/api/me/crypto/availability').set(grace.auth);
-    expect(on.body).toMatchObject({ enabled: true, testMaxAmount: '5', sandbox: false });
-    const res = await deposit(grace.auth, { amount: '6' });
+    expect(on.body).toMatchObject({ enabled: true, testMaxAmount: '15', sandbox: false });
+    const res = await deposit(grace.auth, { amount: '16' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
+    // Minimum Fondeka d'une facture crypto : 10 $
+    const low = await deposit(grace.auth, { amount: '9.99' });
+    expect(low.status).toBe(400);
+    expect(low.body.error.code).toBe('CRYPTO_AMOUNT_TOO_LOW');
+    const lowQuote = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'DEPOSIT', asset: 'USDT', network: 'TRC20', amount: '5' })
+      .set(grace.auth);
+    expect(lowQuote.body.error.code).toBe('CRYPTO_AMOUNT_TOO_LOW');
   });
 
   it('devis : frais Fondeka en plus, frais KinPay retenus sur le crédit', async () => {

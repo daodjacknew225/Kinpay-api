@@ -17,6 +17,7 @@ import type { MobileMoneyOperation } from '@prisma/client';
 import {
   CRYPTO_ASSETS,
   CRYPTO_CURRENCY,
+  CRYPTO_DEPOSIT_MIN,
   CRYPTO_NETWORKS,
   CRYPTO_OFFER_CATALOGUE,
   DEFAULT_CRYPTO_OFFERS,
@@ -138,6 +139,13 @@ async function checkOffer(asset: string, network: string): Promise<void> {
   }
 }
 
+/** Dépôt : 10 $ au moins (minimum Fondeka des factures crypto). */
+function checkMin(direction: MobileMoneyDirection, amount: Prisma.Decimal): void {
+  if (direction === 'DEPOSIT' && amount.lessThan(CRYPTO_DEPOSIT_MIN)) {
+    throw AppError.badRequest('CRYPTO_AMOUNT_TOO_LOW');
+  }
+}
+
 function checkMax(cfg: FondekaConfig, amount: Prisma.Decimal): void {
   if (cfg.maxAmountUsd != null && amount.greaterThan(cfg.maxAmountUsd)) {
     throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
@@ -172,7 +180,10 @@ function partnerError(err: unknown): unknown {
     return new AppError(503, 'CRYPTO_UNAVAILABLE');
   }
   if (err instanceof fondeka.FondekaRejected) {
-    logger.warn({ code: err.code, status: err.status }, 'Demande refusée par Fondeka');
+    logger.warn(
+      { code: err.code, status: err.status, detail: err.message },
+      'Demande refusée par Fondeka',
+    );
     if (['CRYPTO_ADDRESS_INVALID', 'INVALID_DESTINATION'].includes(err.code)) {
       return AppError.badRequest('CRYPTO_ADDRESS_INVALID');
     }
@@ -204,6 +215,7 @@ export async function cryptoQuote(q: CryptoQuoteQuery): Promise<CryptoQuoteDto> 
   const db = prisma();
   const currency = await operationCurrency(db, CRYPTO_CURRENCY);
   const amount = toAmount(q.amount, currency.decimals);
+  checkMin(q.direction, amount);
   const providerFee = await partnerQuote(cfg, q.direction, {
     amount: amount.toFixed(),
     currency: currency.code,
@@ -237,6 +249,7 @@ export async function requestCryptoDeposit(
   await checkOffer(input.asset, input.network);
   const currency = await operationCurrency(prisma(), CRYPTO_CURRENCY);
   const amount = toAmount(input.amount, currency.decimals);
+  checkMin('DEPOSIT', amount);
   checkMax(cfg, amount);
   const already = await mm.existingRequest(input.idempotencyKey, {
     accountId: input.accountId,
