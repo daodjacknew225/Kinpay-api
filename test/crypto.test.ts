@@ -117,6 +117,7 @@ function configure(extra: Record<string, string> = {}) {
     FONDEKA_API_KEY: 'fdk_biz_sandbox_kinpay_0123456789',
     FONDEKA_WEBHOOK_SECRET: WEBHOOK_SECRET,
     FONDEKA_TEST_MAX_AMOUNT_USD: '',
+    FONDEKA_ALLOW_LIVE_UNCAPPED: '',
     SASPAY_SECRET_KEY: '',
     ...extra,
   });
@@ -279,6 +280,13 @@ describe('Crypto money par Fondeka (D50)', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
     // Minimum Fondeka d'une facture crypto : 10 $
+    // Sans plafond, sur choix explicite du porteur : ouverte, sans limite de recette
+    configure({
+      FONDEKA_API_KEY: 'fdk_biz_live_kinpay_0123456789',
+      FONDEKA_ALLOW_LIVE_UNCAPPED: 'true',
+    });
+    const uncapped = await request(app).get('/api/me/crypto/availability').set(grace.auth);
+    expect(uncapped.body).toMatchObject({ enabled: true, testMaxAmount: null, sandbox: false });
     const low = await deposit(grace.auth, { amount: '9.99' });
     expect(low.status).toBe(400);
     expect(low.body.error.code).toBe('CRYPTO_AMOUNT_TOO_LOW');

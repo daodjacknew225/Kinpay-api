@@ -46,14 +46,15 @@ let warned = false;
 
 /**
  * Configuration Fondeka, ou null si la crypto money est désactivée : pas de clé ou d'identifiant
- * Business, ou clé LIVE hors production sans plafond (FONDEKA_TEST_MAX_AMOUNT_USD).
+ * Business, ou clé LIVE hors production sans plafond (FONDEKA_TEST_MAX_AMOUNT_USD), sauf choix
+ * explicite FONDEKA_ALLOW_LIVE_UNCAPPED=true.
  */
 export function fondekaConfig(): FondekaConfig | null {
   const e = env();
   if (!e.FONDEKA_API_KEY || !e.FONDEKA_BUSINESS_ID) return null;
   const sandbox = SANDBOX_PREFIXES.some((p) => e.FONDEKA_API_KEY!.startsWith(p));
   const guarded = e.APP_ENV !== 'production' && !sandbox;
-  if (guarded && !e.FONDEKA_TEST_MAX_AMOUNT_USD) {
+  if (guarded && !e.FONDEKA_TEST_MAX_AMOUNT_USD && e.FONDEKA_ALLOW_LIVE_UNCAPPED !== true) {
     if (!warned) {
       warned = true;
       logger.warn('Crypto money désactivée : clé Fondeka LIVE hors production sans plafond.');

@@ -60,6 +60,8 @@ const schema = z.object({
   FONDEKA_WEBHOOK_SECRET: optional(z.string().min(10)),
   /** Plafond par opération en USD avec une clé LIVE hors production ; sans lui, crypto fermée. */
   FONDEKA_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
+  /** Clé LIVE hors production SANS plafond : choix explicite du porteur (opérations réelles). */
+  FONDEKA_ALLOW_LIVE_UNCAPPED: optional(z.stringbool()),
   // Délai après lequel une opération sans réponse est revérifiée puis, si besoin, déclarée échouée
   MOBILE_MONEY_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(15),
 });
