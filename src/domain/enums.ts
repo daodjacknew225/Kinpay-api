@@ -417,13 +417,6 @@ export const CRYPTO_NETWORKS: Record<string, CryptoNetwork> = {
   TRC20: { name: 'Tron (TRC20)', address: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, hint: 'commence par T' },
   BEP20: { name: 'BNB Smart Chain (BEP20)', address: EVM_ADDRESS, hint: 'commence par 0x' },
   ERC20: { name: 'Ethereum (ERC20)', address: EVM_ADDRESS, hint: 'commence par 0x' },
-  POLYGON: { name: 'Polygon', address: EVM_ADDRESS, hint: 'commence par 0x' },
-  BASE: { name: 'Base', address: EVM_ADDRESS, hint: 'commence par 0x' },
-  SOLANA: {
-    name: 'Solana',
-    address: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
-    hint: '32 à 44 caractères',
-  },
   BTC: {
     name: 'Bitcoin',
     address: /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/,
@@ -436,22 +429,20 @@ export const CRYPTO_ASSETS: Record<string, string> = {
   USDC: 'USD Coin (USDC)',
   BTC: 'Bitcoin (BTC)',
   ETH: 'Ether (ETH)',
+  BNB: 'BNB (BNB)',
 };
 
-/** Paires crypto / réseau que la console peut ouvrir (codes de la Fondeka Business API). */
+/** Paires crypto / réseau que la console peut ouvrir : portefeuilles du compte Fondeka (13/12/2026). */
 export const CRYPTO_OFFER_CATALOGUE = [
   'USDT:TRC20',
   'USDT:BEP20',
   'USDT:ERC20',
-  'USDT:POLYGON',
-  'USDT:SOLANA',
-  'USDC:ERC20',
+  'USDC:TRC20',
   'USDC:BEP20',
-  'USDC:POLYGON',
-  'USDC:SOLANA',
-  'USDC:BASE',
+  'USDC:ERC20',
   'BTC:BTC',
   'ETH:ERC20',
+  'BNB:BEP20',
 ] as const;
 export type CryptoOfferCode = (typeof CRYPTO_OFFER_CATALOGUE)[number];
 /** Ouvertes par défaut (choix du porteur, 13/12/2026) : USDT sur Tron et BNB Smart Chain. */
