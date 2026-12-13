@@ -21,6 +21,7 @@ import * as roles from './modules/roles/roles.controller';
 import * as settings from './modules/settings/settings.controller';
 import { spaceRoutes } from './modules/space/space.routes';
 import * as mobileMoney from './modules/mobile-money/mobile-money.controller';
+import * as crypto from './modules/mobile-money/crypto.controller';
 import * as transactions from './modules/transactions/transactions.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
@@ -137,6 +138,13 @@ export function apiRoutes(): Router {
     '/settings/rate-automation/run',
     requirePermission('CURRENCIES', 'EDIT'),
     settings.runRateAutomation,
+  );
+  // Crypto money (D50) : paires crypto / réseau proposées aux clients
+  admin.get('/settings/crypto-offers', requirePermission('CURRENCIES', 'VIEW'), crypto.offers);
+  admin.put(
+    '/settings/crypto-offers',
+    requirePermission('CURRENCIES', 'EDIT'),
+    crypto.updateOffers,
   );
   // Mobile money hors RDC (D47) : pays, taux de leur devise, grilles de frais par pays
   admin.get(

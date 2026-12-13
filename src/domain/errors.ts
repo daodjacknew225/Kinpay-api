@@ -114,6 +114,12 @@ export const ERROR_MESSAGES = {
   MOBILE_MONEY_NETWORK_UNSUPPORTED: 'Choisissez un réseau mobile money de ce pays.',
   MOBILE_MONEY_NETWORK_UNAVAILABLE:
     'Ce réseau n’est pas ouvert pour le moment chez notre partenaire. Choisissez un autre réseau.',
+  CRYPTO_UNAVAILABLE:
+    'La crypto money est momentanément indisponible. Réessayez dans quelques minutes.',
+  CRYPTO_OFFER_UNAVAILABLE: 'Cette crypto ou ce réseau n’est pas proposé pour le moment.',
+  CRYPTO_ADDRESS_INVALID: 'Adresse invalide pour ce réseau : vérifiez-la avant d’envoyer.',
+  CRYPTO_PRICE_CHANGED:
+    'Les frais du réseau ont changé : vérifiez le nouveau montant puis réessayez.',
   MOBILE_MONEY_OTP_REQUIRED:
     'Saisissez le code de paiement généré sur votre téléphone (voir les instructions).',
   MOBILE_MONEY_RATE_MISSING:

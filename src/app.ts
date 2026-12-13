@@ -7,6 +7,7 @@ import { env } from './config/env';
 import { logger } from './lib/logger';
 import { prisma } from './lib/prisma';
 import { saspayWebhook, webhookAlive } from './modules/mobile-money/mobile-money.controller';
+import { fondekaWebhook } from './modules/mobile-money/crypto.controller';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { apiRoutes } from './routes';
 
@@ -50,6 +51,13 @@ export function createApp(): express.Express {
     saspayWebhook,
   );
   app.get('/api/webhooks/saspay', webhookAlive);
+  // Crypto money par Fondeka (D50) : même principe
+  app.post(
+    '/api/webhooks/fondeka',
+    express.raw({ type: () => true, limit: '100kb' }),
+    fondekaWebhook,
+  );
+  app.get('/api/webhooks/fondeka', webhookAlive);
   // JSON limité à 100 Ko, sauf le dépôt d'un dossier KYC (photos en base64, D36) : 16 Mo
   const smallJson = express.json({ limit: '100kb' });
   const kycJson = express.json({ limit: '16mb' });

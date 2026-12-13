@@ -3,6 +3,7 @@ import { authenticateAccount, requireAccountType } from '../../middlewares/authe
 import { SPACE_CSRF_COOKIE, csrfGuard } from '../../middlewares/csrf';
 import { authRateLimits } from '../../middlewares/rate-limit';
 import * as mobileMoney from '../mobile-money/mobile-money.controller';
+import * as crypto from '../mobile-money/crypto.controller';
 import * as space from './space.controller';
 
 /**
@@ -52,6 +53,12 @@ export function spaceRoutes(): Router {
     mobileMoney.spaceWithdrawal,
   );
   router.get('/mobile-money/operations/:id', ...client, mobileMoney.spaceOperation);
+
+  // Espace client : crypto money par le partenaire Fondeka (D50) ; suivi par /mobile-money/operations
+  router.get('/crypto/availability', ...client, crypto.availability);
+  router.get('/crypto/quote', ...client, crypto.quote);
+  router.post('/crypto/deposits', limit.session, ...client, crypto.spaceDeposit);
+  router.post('/crypto/withdrawals', limit.credentials, ...client, crypto.spaceWithdrawal);
 
   return router;
 }

@@ -760,6 +760,39 @@ paths:
                 $ref: '#/components/schemas/RateAutomation'
         '502':
           description: Fournisseur de taux injoignable (MARKET_RATE_UNAVAILABLE)
+  /admin/settings/crypto-offers:
+    get:
+      tags:
+        - Paramètres
+      summary: Crypto money (D50) — paires crypto / réseau proposées aux clients, et catalogue
+      x-permission: CURRENCIES:VIEW
+      responses:
+        '200':
+          description: Paires ouvertes et catalogue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoOffersSettings'
+    put:
+      tags:
+        - Paramètres
+      summary: Choisit les paires crypto / réseau proposées (D50), à ouvrir aussi chez Fondeka
+      x-permission: CURRENCIES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CryptoOffersInput'
+      responses:
+        '200':
+          description: Enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoOffersSettings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /admin/settings/partner-countries:
     get:
       tags:
@@ -1852,6 +1885,44 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /webhooks/fondeka:
+    post:
+      tags:
+        - Public
+      summary: Notification du partenaire crypto Fondeka (D50)
+      description: >-
+        Corps brut signé (X-Fondeka-Signature = `v1=` + HMAC-SHA256 hexadécimal de
+        « X-Fondeka-Timestamp.corps » avec FONDEKA_WEBHOOK_SECRET, horodatage à moins de 5 minutes).
+        Répond toujours 200 ; une notification signée d'une opération connue est revérifiée auprès de
+        Fondeka avant toute écriture. Événements : business_api.collection.completed|failed,
+        business_api.payout.completed|failed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                type:
+                  type: string
+                environment:
+                  type: string
+                data:
+                  type: object
+      responses:
+        '200':
+          description: Reçue
+    get:
+      tags:
+        - Public
+      summary: Adresse du webhook Fondeka en ligne (test d'accessibilité)
+      security: []
+      responses:
+        '200':
+          description: En ligne
   /webhooks/saspay:
     post:
       tags:
@@ -2567,6 +2638,149 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: Carte et crypto indisponibles (MOBILE_MONEY_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/crypto/availability:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — crypto money ouverte et paires crypto / réseau proposées (D50)
+      responses:
+        '200':
+          description: Disponibilité (enabled = Fondeka configuré et au moins une paire ouverte)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoAvailability'
+  /me/crypto/quote:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — frais d'une opération crypto avant confirmation (D50)
+      description: >-
+        Frais Fondeka (payés par le client en plus, devis du partenaire) et frais KinPay (grilles
+        « Dépôt en crypto » / « Envoi de crypto »), en dollars.
+      parameters:
+        - name: direction
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/MobileMoneyDirection'
+        - name: asset
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: network
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: amount
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Decimal'
+      responses:
+        '200':
+          description: Devis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoQuote'
+        '400':
+          description: Paire fermée (CRYPTO_OFFER_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Crypto money indisponible (CRYPTO_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/crypto/deposits:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — ajouter de l'argent en crypto par Fondeka, en USD (D50)
+      description: >-
+        Crée une facture crypto chez Fondeka : `crypto` donne l'adresse, la quantité de jetons et
+        l'expiration ; `checkoutUrl` la page de la facture. Le portefeuille USD est crédité du montant
+        réellement reçu moins les frais KinPay quand Fondeka confirme (notification signée ou
+        vérification périodique). Suivi par GET /me/mobile-money/operations/{id}.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceCryptoDepositInput'
+      responses:
+        '201':
+          description: Facture créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '400':
+          description: Paire fermée (CRYPTO_OFFER_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Plafonds KYC, plafond de recette (MOBILE_MONEY_TEST_RESTRICTED), clé réutilisée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Crypto money indisponible (CRYPTO_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/crypto/withdrawals:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — envoyer des dollars en crypto vers une adresse, confirmé par le PIN (D50)
+      description: >-
+        Adresse vérifiée selon le réseau. Le portefeuille USD est débité tout de suite du montant
+        plus les frais (Fondeka + KinPay) ; Fondeka paie l'adresse (prix plafonné au devis). En cas
+        d'échec, l'écriture est contre-passée et le client remboursé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceCryptoWithdrawalInput'
+      responses:
+        '201':
+          description: Envoi enregistré (PENDING, ou FAILED si Fondeka l'a refusé — argent rendu)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileMoneyOperation'
+        '400':
+          description: >-
+            Adresse invalide pour le réseau (CRYPTO_ADDRESS_INVALID), paire fermée, PIN erroné
+            (TRANSFER_PIN_INVALID)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Solde insuffisant, plafonds KYC, prix changé (CRYPTO_PRICE_CHANGED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Crypto money indisponible (CRYPTO_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -3440,6 +3654,7 @@ components:
         - MOBILE_MONEY_WITHDRAWAL
         - CARD_DEPOSIT
         - CRYPTO_DEPOSIT
+        - CRYPTO_WITHDRAWAL
         - AGENT_DEPOSIT
         - AGENT_WITHDRAWAL
         - CURRENCY_EXCHANGE
@@ -5857,6 +6072,158 @@ components:
           maxLength: 500
         idempotencyKey:
           $ref: '#/components/schemas/IdempotencyKey'
+    CryptoOfferCode:
+      type: string
+      enum:
+        [
+          'USDT:TRC20',
+          'USDT:BEP20',
+          'USDT:ERC20',
+          'USDT:POLYGON',
+          'USDT:SOLANA',
+          'USDC:ERC20',
+          'USDC:BEP20',
+          'USDC:POLYGON',
+          'USDC:SOLANA',
+          'USDC:BASE',
+          'BTC:BTC',
+          'ETH:ERC20',
+        ]
+    CryptoOffer:
+      type: object
+      required: [code, asset, assetName, network, networkName, addressHint]
+      properties:
+        code:
+          $ref: '#/components/schemas/CryptoOfferCode'
+        asset:
+          type: string
+        assetName:
+          type: string
+        network:
+          type: string
+        networkName:
+          type: string
+        addressHint:
+          type: string
+    CryptoAvailability:
+      type: object
+      required: [enabled, currency, offers, testMaxAmount, sandbox]
+      properties:
+        enabled:
+          type: boolean
+        currency:
+          type: string
+          description: Devise des montants et du portefeuille crédité ou débité (USD)
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoOffer'
+        testMaxAmount:
+          type: string
+          nullable: true
+          description: Plafond par opération hors production avec une clé réelle
+        sandbox:
+          type: boolean
+    CryptoQuote:
+      type: object
+      required: [currency, amount, providerFee, fee, accountAmount, payAmount]
+      properties:
+        currency:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        providerFee:
+          $ref: '#/components/schemas/Decimal'
+          description: Frais Fondeka, payés par le client en plus
+        fee:
+          $ref: '#/components/schemas/Decimal'
+          description: Frais KinPay
+        accountAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Dépôt — montant crédité ; envoi — montant débité
+        payAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Dépôt — à payer en crypto (contre-valeur) ; envoi — reçu par l'adresse
+    CryptoDetails:
+      type: object
+      required: [asset, assetName, network, networkName, address, amount, expiresAt, invoiceUrl]
+      properties:
+        asset:
+          type: string
+        assetName:
+          type: string
+        network:
+          type: string
+        networkName:
+          type: string
+        address:
+          type: string
+          nullable: true
+          description: Dépôt — adresse où payer ; envoi — adresse du destinataire
+        amount:
+          type: string
+          nullable: true
+          description: Quantité de jetons à payer (facture)
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        invoiceUrl:
+          type: string
+          nullable: true
+          description: Page de la facture Fondeka (tant qu'elle est en attente)
+    CryptoOffersSettings:
+      type: object
+      required: [offers, catalogue]
+      properties:
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoOfferCode'
+        catalogue:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoOffer'
+    CryptoOffersInput:
+      type: object
+      required: [offers]
+      properties:
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoOfferCode'
+    SpaceCryptoDepositInput:
+      type: object
+      required: [asset, network, amount, idempotencyKey]
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+          description: En dollars, montant à créditer avant frais KinPay
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    SpaceCryptoWithdrawalInput:
+      type: object
+      required: [asset, network, address, amount, pin, idempotencyKey]
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+        address:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+          description: En dollars, montant reçu par l'adresse (frais en plus)
+        pin:
+          type: string
+        note:
+          type: string
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
     MobileMoneyOperation:
       type: object
       required:
@@ -5883,6 +6250,7 @@ components:
           note,
           transactionId,
           transactionRef,
+          crypto,
           createdAt,
           completedAt,
         ]
@@ -5952,6 +6320,11 @@ components:
         transactionRef:
           type: string
           nullable: true
+        crypto:
+          allOf:
+            - $ref: '#/components/schemas/CryptoDetails'
+          nullable: true
+          description: Opération crypto (D50) — crypto, réseau, adresse, facture ; null sinon
         createdAt:
           type: string
           format: date-time

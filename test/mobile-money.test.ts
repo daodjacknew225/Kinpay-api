@@ -618,16 +618,18 @@ describe('Mobile money par SasPay (D45)', () => {
     await ledgerBalanced(admin);
   });
 
-  it('carte et crypto : USD seulement ; hors production, plafond en dollars et compte de test', async () => {
+  it('carte : USD seulement ; hors production, plafond en dollars et compte de test ; crypto par Fondeka (D50)', async () => {
     const grace = await holder();
     const hosted = (body: Record<string, unknown>) =>
       request(app)
         .post('/api/me/mobile-money/hosted-deposits')
         .set(grace.auth)
-        .send({ method: 'CRYPTO', currency: 'USD', amount: '10', idempotencyKey: key(), ...body });
+        .send({ method: 'CARD', currency: 'USD', amount: '10', idempotencyKey: key(), ...body });
     expect((await hosted({ currency: 'CDF' })).body.error.code).toBe(
       'ONLINE_PAYMENT_CURRENCY_UNSUPPORTED',
     );
+    // La crypto ne passe plus par la page SasPay (D50)
+    expect((await hosted({ method: 'CRYPTO' })).status).toBe(503);
     expect((await hosted({ method: 'MOBILE_MONEY' })).status).toBe(400);
 
     // API réelle hors production : sans plafond en dollars, carte et crypto restent fermées
@@ -648,7 +650,7 @@ describe('Mobile money par SasPay (D45)', () => {
     });
     const open = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
     expect(open.body.hosted).toEqual({
-      methods: ['CARD', 'CRYPTO'],
+      methods: ['CARD'],
       currency: 'USD',
       testMaxAmount: '5',
     });
@@ -664,7 +666,7 @@ describe('Mobile money par SasPay (D45)', () => {
     });
     const ok = await hosted({ amount: '5' });
     expect(ok.status).toBe(201);
-    expect(partner.ops.get('sp_1')!.body).toMatchObject({ network: 'crypto' });
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({ network: 'card' });
   });
 
   it('carte non activée chez le partenaire : opération échouée, message clair pour le client', async () => {

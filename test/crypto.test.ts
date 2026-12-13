@@ -1,0 +1,550 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import type {
+  CryptoAvailabilityDto,
+  CryptoOffersSettingsDto,
+  CryptoQuoteDto,
+  LedgerCheckDto,
+  MobileMoneyOperationDto,
+  SpaceLoginResponse,
+} from '../src/domain';
+import request from 'supertest';
+import { resetEnvCache } from '../src/config/env';
+import { hashPassword } from '../src/lib/crypto';
+import { setFondekaFetch } from '../src/lib/fondeka';
+import { disconnectPrisma } from '../src/lib/prisma';
+import { sweep } from '../src/modules/mobile-money/mobile-money.service';
+import { app, auditCount, db, loginAs, resetDb } from './helpers';
+
+const WEBHOOK_SECRET = 'fdk_whsec_test_0123456789';
+const SAVED = { ...process.env };
+const TRON = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+const BSC = '0x52908400098527886E0F7030069857D2E4169EE7';
+
+/** Faux Fondeka : paiements par référence, appels enregistrés, refus ou panne à la demande. */
+interface FakePayment {
+  kind: 'collection' | 'payout';
+  status: string;
+  body: Record<string, unknown>;
+  key: string;
+  amount?: number;
+  failureCode?: string;
+}
+const fdk = {
+  payments: new Map<string, FakePayment>(),
+  calls: [] as { method: string; path: string; headers: Record<string, string> }[],
+  fee: 0.5,
+  next: null as { status: number; body: unknown } | null,
+  down: false,
+};
+
+function json(status: number, body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+}
+
+function view(reference: string) {
+  const p = fdk.payments.get(reference)!;
+  const amount = p.amount ?? Number(p.body['amount']);
+  return {
+    fondekaReference: reference,
+    status: p.status,
+    environment: 'SANDBOX',
+    amount,
+    fee: fdk.fee,
+    grossAmount: amount + fdk.fee,
+    currency: 'USD',
+    orderReference: p.body['orderReference'],
+    failureCode: p.failureCode ?? null,
+    failureMessage: p.failureCode ? 'Refus simulé' : null,
+    cryptoDetails:
+      p.kind === 'collection'
+        ? {
+            address: 'TFakeInvoiceAddress000000000000001',
+            amountInCrypto: '10.512345',
+            cryptoCurrency: p.body['paymentMethodName'],
+            network: p.body['networkName'],
+            expiresAt: '2030-01-01T00:30:00.000Z',
+            invoiceUrl: `https://pay.fondeka.test/${reference}`,
+          }
+        : null,
+  };
+}
+
+function fakeFetch(url: string, init: RequestInit): Promise<Response> {
+  const path = url.replace(/^https?:\/\/[^/]+\/business-api\/v1\/businesses\/46491/, '');
+  const headers = init.headers as Record<string, string>;
+  fdk.calls.push({ method: init.method ?? 'GET', path, headers });
+  if (fdk.down) return Promise.reject(new Error('ECONNREFUSED'));
+  if (fdk.next) {
+    const n = fdk.next;
+    fdk.next = null;
+    return json(n.status, n.body);
+  }
+  const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  if (path.endsWith('/quote')) {
+    const amount = Number(body['amount']);
+    return json(200, { amount, fee: fdk.fee, grossAmount: amount + fdk.fee });
+  }
+  if (init.method === 'POST') {
+    const key = headers['Idempotency-Key']!;
+    const existing = [...fdk.payments.entries()].find(([, p]) => p.key === key);
+    if (existing) return json(200, view(existing[0]));
+    const reference = `FDK-${fdk.payments.size + 1}`;
+    const kind = path === '/collections' ? 'collection' : 'payout';
+    fdk.payments.set(reference, {
+      kind,
+      status: kind === 'collection' ? 'ACCEPTED' : 'PROCESSING',
+      body,
+      key,
+    });
+    return json(201, view(reference));
+  }
+  const reference = decodeURIComponent(/\/transactions\/(.+)$/.exec(path)?.[1] ?? '');
+  if (!fdk.payments.has(reference)) {
+    return json(404, { errorCode: 'NOT_FOUND', message: 'Inconnu', statusCode: 404 });
+  }
+  return json(200, view(reference));
+}
+
+function configure(extra: Record<string, string> = {}) {
+  Object.assign(process.env, {
+    FONDEKA_API_URL: 'https://api.fondeka.test',
+    FONDEKA_BUSINESS_ID: '46491',
+    FONDEKA_API_KEY: 'fdk_biz_sandbox_kinpay_0123456789',
+    FONDEKA_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    FONDEKA_TEST_MAX_AMOUNT_USD: '',
+    SASPAY_SECRET_KEY: '',
+    ...extra,
+  });
+  resetEnvCache();
+}
+
+beforeEach(async () => {
+  await resetDb();
+  fdk.payments.clear();
+  fdk.calls.length = 0;
+  fdk.fee = 0.5;
+  fdk.next = null;
+  fdk.down = false;
+  setFondekaFetch(fakeFetch);
+  configure();
+});
+afterAll(async () => {
+  setFondekaFetch(null);
+  process.env = SAVED;
+  resetEnvCache();
+  await disconnectPrisma();
+});
+
+const PIN = '481516';
+let phoneSeq = 0;
+const key = () => randomUUID();
+type Auth = Record<string, string>;
+
+async function holder() {
+  phoneSeq += 1;
+  const account = await db.account.create({
+    data: {
+      type: 'CLIENT',
+      firstName: 'Grâce',
+      lastName: 'Crypto',
+      phone: `+24398${String(4000000 + phoneSeq).slice(-7)}`,
+      kycLevel: 1,
+      pinHash: await hashPassword(PIN),
+      activatedAt: new Date(),
+    },
+  });
+  const res = await request(app)
+    .post('/api/me/auth/login')
+    .send({ phone: account.phone, pin: PIN });
+  return {
+    account,
+    auth: { Authorization: `Bearer ${(res.body as SpaceLoginResponse).accessToken}` } as Auth,
+  };
+}
+
+async function creditUsd(admin: Auth, accountId: string, amount: string) {
+  const res = await request(app).post('/api/admin/transactions/adjustments').set(admin).send({
+    accountId,
+    currency: 'USD',
+    direction: 'CREDIT',
+    amount,
+    reason: 'Solde de départ',
+    idempotencyKey: key(),
+  });
+  expect(res.status).toBe(201);
+}
+
+async function usd(where: { accountId: string } | { internalKind: 'FEES' | 'PAYMENT_PARTNER' }) {
+  const w = await db.wallet.findFirst({ where: { ...where, currency: 'USD' } });
+  return w ? w.balance.toFixed() : '0';
+}
+
+async function setFee(operation: 'CRYPTO_DEPOSIT' | 'CRYPTO_WITHDRAWAL', value: string) {
+  await db.fee.create({
+    data: {
+      operation,
+      currency: 'USD',
+      payer: 'CLIENT',
+      updatedAt: new Date(Date.now() + 60_000),
+      tiers: { create: [{ from: '0', type: 'PERCENT', value }] },
+    },
+  });
+}
+
+function webhook(type: string, data: unknown, opts: { secret?: string; timestamp?: number } = {}) {
+  const id = `evt_${randomUUID()}`;
+  const raw = JSON.stringify({
+    id,
+    type,
+    createdAt: new Date().toISOString(),
+    environment: 'SANDBOX',
+    data,
+  });
+  const ts = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', opts.secret ?? WEBHOOK_SECRET)
+    .update(`${ts}.${raw}`)
+    .digest('hex');
+  return request(app)
+    .post('/api/webhooks/fondeka')
+    .set('Content-Type', 'application/json')
+    .set('X-Fondeka-Event-Id', id)
+    .set('X-Fondeka-Timestamp', ts)
+    .set('X-Fondeka-Signature', `v1=${signature}`)
+    .send(raw);
+}
+
+function deposit(auth: Auth, body: Record<string, unknown> = {}) {
+  return request(app)
+    .post('/api/me/crypto/deposits')
+    .set(auth)
+    .send({ asset: 'USDT', network: 'TRC20', amount: '10', idempotencyKey: key(), ...body });
+}
+
+function send(auth: Auth, body: Record<string, unknown> = {}) {
+  return request(app)
+    .post('/api/me/crypto/withdrawals')
+    .set(auth)
+    .send({
+      asset: 'USDT',
+      network: 'TRC20',
+      address: TRON,
+      amount: '10',
+      pin: PIN,
+      idempotencyKey: key(),
+      ...body,
+    });
+}
+
+async function ledgerBalanced(admin: Auth) {
+  const res = await request(app).get('/api/admin/transactions/ledger-check').set(admin);
+  expect((res.body as LedgerCheckDto).ok).toBe(true);
+}
+
+describe('Crypto money par Fondeka (D50)', () => {
+  it('disponibilité : USDT TRC20 et BEP20 par défaut ; fermée sans clé', async () => {
+    const grace = await holder();
+    const res = await request(app).get('/api/me/crypto/availability').set(grace.auth);
+    const dto = res.body as CryptoAvailabilityDto;
+    expect(dto).toMatchObject({ enabled: true, currency: 'USD', sandbox: true });
+    expect(dto.offers.map((o) => o.code)).toEqual(['USDT:TRC20', 'USDT:BEP20']);
+
+    // « Ajouter de l'argent » propose la crypto (page à part)
+    const mm = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
+    expect(mm.body.hosted.methods).toEqual(['CRYPTO']);
+
+    configure({ FONDEKA_API_KEY: '' });
+    const off = await request(app).get('/api/me/crypto/availability').set(grace.auth);
+    expect(off.body).toMatchObject({ enabled: false, offers: [] });
+    expect((await deposit(grace.auth)).status).toBe(503);
+  });
+
+  it('clé LIVE hors production : désactivée sans plafond, plafonnée sinon', async () => {
+    const grace = await holder();
+    configure({ FONDEKA_API_KEY: 'fdk_biz_live_kinpay_0123456789' });
+    expect(
+      (await request(app).get('/api/me/crypto/availability').set(grace.auth)).body,
+    ).toMatchObject({ enabled: false });
+    configure({
+      FONDEKA_API_KEY: 'fdk_biz_live_kinpay_0123456789',
+      FONDEKA_TEST_MAX_AMOUNT_USD: '5',
+    });
+    const on = await request(app).get('/api/me/crypto/availability').set(grace.auth);
+    expect(on.body).toMatchObject({ enabled: true, testMaxAmount: '5', sandbox: false });
+    const res = await deposit(grace.auth, { amount: '6' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('MOBILE_MONEY_TEST_RESTRICTED');
+  });
+
+  it('devis : frais Fondeka en plus, frais KinPay retenus sur le crédit', async () => {
+    const grace = await holder();
+    await setFee('CRYPTO_DEPOSIT', '2');
+    const dep = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'DEPOSIT', asset: 'USDT', network: 'TRC20', amount: '10' })
+      .set(grace.auth);
+    expect(dep.body as CryptoQuoteDto).toEqual({
+      currency: 'USD',
+      amount: '10',
+      providerFee: '0.5',
+      fee: '0.2',
+      accountAmount: '9.8',
+      payAmount: '10.5',
+    });
+    const out = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'WITHDRAWAL', asset: 'USDT', network: 'BEP20', amount: '10' })
+      .set(grace.auth);
+    expect(out.body).toMatchObject({
+      providerFee: '0.5',
+      fee: '0',
+      accountAmount: '10.5',
+      payAmount: '10',
+    });
+    const closed = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'DEPOSIT', asset: 'BTC', network: 'BTC', amount: '10' })
+      .set(grace.auth);
+    expect(closed.body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+  });
+
+  it('ajout : facture créée, crédit du dollar à la confirmation, une seule fois', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await setFee('CRYPTO_DEPOSIT', '2');
+    const res = await deposit(grace.auth);
+    expect(res.status).toBe(201);
+    const op = res.body as MobileMoneyOperationDto;
+    expect(op).toMatchObject({
+      status: 'PENDING',
+      method: 'CRYPTO',
+      currency: 'USD',
+      amount: '10',
+      fee: '0.2',
+    });
+    expect(op.crypto).toEqual({
+      asset: 'USDT',
+      assetName: expect.any(String),
+      network: 'TRC20',
+      networkName: expect.any(String),
+      address: 'TFakeInvoiceAddress000000000000001',
+      amount: '10.512345',
+      expiresAt: '2030-01-01T00:30:00.000Z',
+      invoiceUrl: 'https://pay.fondeka.test/FDK-1',
+    });
+    const sent = fdk.payments.get('FDK-1')!;
+    expect(sent.kind).toBe('collection');
+    expect(sent.key).toBe(`${op.id}:collection`);
+    expect(sent.body).toMatchObject({
+      amount: 10,
+      currency: 'USD',
+      paymentMethodName: 'USDT',
+      networkName: 'TRC20',
+      orderReference: op.id,
+      feeApplicationMode: 'EXCLUSIVE',
+    });
+    expect(fdk.calls.find((c) => c.path === '/collections')!.headers['X-API-Key']).toBe(
+      'fdk_biz_sandbox_kinpay_0123456789',
+    );
+    expect(await usd({ accountId: grace.account.id })).toBe('0');
+    expect(await auditCount({ action: 'CRYPTO_DEPOSIT_REQUESTED' })).toBe(1);
+
+    fdk.payments.get('FDK-1')!.status = 'COMPLETED';
+    expect((await webhook('business_api.collection.completed', view('FDK-1'))).status).toBe(200);
+    expect((await webhook('business_api.collection.completed', view('FDK-1'))).status).toBe(200);
+    expect(await usd({ accountId: grace.account.id })).toBe('9.8');
+    expect(await usd({ internalKind: 'FEES' })).toBe('0.2');
+    expect(await usd({ internalKind: 'PAYMENT_PARTNER' })).toBe('-10');
+    const after = await request(app)
+      .get(`/api/me/mobile-money/operations/${op.id}`)
+      .set(grace.auth);
+    expect(after.body).toMatchObject({ status: 'SUCCESS' });
+    expect((after.body as MobileMoneyOperationDto).crypto?.invoiceUrl).toBeNull();
+    await ledgerBalanced(admin);
+  });
+
+  it('ajout : paiement partiel crédité du montant reçu, frais recalculés', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await setFee('CRYPTO_DEPOSIT', '2');
+    await deposit(grace.auth);
+    Object.assign(fdk.payments.get('FDK-1')!, { status: 'COMPLETED', amount: 5 });
+    await webhook('business_api.collection.completed', view('FDK-1'));
+    expect(await usd({ accountId: grace.account.id })).toBe('4.9');
+    expect(await usd({ internalKind: 'FEES' })).toBe('0.1');
+    await ledgerBalanced(admin);
+  });
+
+  it('ajout : facture expirée → échec sans écriture ; vérification périodique', async () => {
+    const grace = await holder();
+    const res = await deposit(grace.auth);
+    Object.assign(fdk.payments.get('FDK-1')!, {
+      status: 'FAILED',
+      failureCode: 'CRYPTO_INVOICE_EXPIRED',
+    });
+    await db.mobileMoneyOperation.updateMany({
+      data: { lastCheckedAt: new Date(Date.now() - 120_000) },
+    });
+    await sweep();
+    const op = await db.mobileMoneyOperation.findUniqueOrThrow({
+      where: { id: (res.body as MobileMoneyOperationDto).id },
+    });
+    expect(op.status).toBe('FAILED');
+    expect(op.failureReason).toMatch(/expirée/);
+    expect(await usd({ accountId: grace.account.id })).toBe('0');
+  });
+
+  it('notification non signée, périmée ou d’un autre secret : sans effet', async () => {
+    const grace = await holder();
+    await deposit(grace.auth);
+    fdk.payments.get('FDK-1')!.status = 'COMPLETED';
+    const calls = fdk.calls.length;
+    expect(
+      (await webhook('business_api.collection.completed', view('FDK-1'), { secret: 'autre' }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await webhook('business_api.collection.completed', view('FDK-1'), {
+          timestamp: Math.floor(Date.now() / 1000) - 3600,
+        })
+      ).status,
+    ).toBe(200);
+    expect(fdk.calls.length).toBe(calls);
+    expect(await usd({ accountId: grace.account.id })).toBe('0');
+  });
+
+  it('envoi : réservation immédiate (montant + frais), PIN exigé, adresse vérifiée', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await creditUsd(admin, grace.account.id, '50');
+    await setFee('CRYPTO_WITHDRAWAL', '1');
+
+    const badAddress = await send(grace.auth, { network: 'BEP20', address: TRON });
+    expect(badAddress.status).toBe(400);
+    expect((await send(grace.auth, { pin: '000000' })).body.error.code).toBe(
+      'TRANSFER_PIN_INVALID',
+    );
+    expect(fdk.payments.size).toBe(0);
+
+    const res = await send(grace.auth, { network: 'BEP20', address: BSC });
+    expect(res.status).toBe(201);
+    const op = res.body as MobileMoneyOperationDto;
+    expect(op).toMatchObject({
+      status: 'PENDING',
+      amount: '10',
+      fee: '0.6',
+      accountAmount: '10.6',
+    });
+    expect(op.crypto).toMatchObject({ asset: 'USDT', network: 'BEP20', address: BSC });
+    expect(fdk.payments.get('FDK-1')!.body).toMatchObject({
+      amount: 10,
+      accountRef: BSC,
+      networkName: 'BEP20',
+      maxGrossAmount: 10.5,
+      orderReference: op.id,
+    });
+    expect(await usd({ accountId: grace.account.id })).toBe('39.4');
+    expect(await usd({ internalKind: 'PAYMENT_PARTNER' })).toBe('10.5');
+    expect(await usd({ internalKind: 'FEES' })).toBe('0.1');
+
+    fdk.payments.get('FDK-1')!.status = 'COMPLETED';
+    await webhook('business_api.payout.completed', view('FDK-1'));
+    expect((await db.mobileMoneyOperation.findUniqueOrThrow({ where: { id: op.id } })).status).toBe(
+      'SUCCESS',
+    );
+    expect(await usd({ accountId: grace.account.id })).toBe('39.4');
+    expect(await auditCount({ action: 'CRYPTO_WITHDRAWAL_REQUESTED' })).toBe(1);
+    await ledgerBalanced(admin);
+  });
+
+  it('envoi : échec chez Fondeka → client remboursé ; refus immédiat → remboursé aussi', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await creditUsd(admin, grace.account.id, '50');
+
+    const res = await send(grace.auth);
+    Object.assign(fdk.payments.get('FDK-1')!, {
+      status: 'FAILED',
+      failureCode: 'CRYPTO_TRANSFER_REJECTED',
+    });
+    await webhook('business_api.payout.failed', view('FDK-1'));
+    const op = await db.mobileMoneyOperation.findUniqueOrThrow({
+      where: { id: (res.body as MobileMoneyOperationDto).id },
+    });
+    expect(op.status).toBe('FAILED');
+    expect(await usd({ accountId: grace.account.id })).toBe('50');
+
+    // Refus à l'envoi (après le devis) : échec, argent rendu
+    let quoted = false;
+    setFondekaFetch((url, init) => {
+      if (url.endsWith('/payouts/quote')) quoted = true;
+      else if (quoted && url.endsWith('/payouts')) {
+        return json(422, { errorCode: 'INSUFFICIENT_FUNDS', message: 'Solde', statusCode: 422 });
+      }
+      return fakeFetch(url, init);
+    });
+    const refused = await send(grace.auth);
+    expect(refused.status).toBe(201);
+    expect(refused.body).toMatchObject({ status: 'FAILED' });
+    expect(await usd({ accountId: grace.account.id })).toBe('50');
+    await ledgerBalanced(admin);
+  });
+
+  it('envoi : Fondeka injoignable → en attente, renvoyé sans doublon par la vérification', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await creditUsd(admin, grace.account.id, '50');
+    let quoted = false;
+    setFondekaFetch((url, init) => {
+      if (url.endsWith('/payouts/quote')) quoted = true;
+      else if (quoted && url.endsWith('/payouts')) return Promise.reject(new Error('ECONNRESET'));
+      return fakeFetch(url, init);
+    });
+    const res = await send(grace.auth);
+    expect(res.body).toMatchObject({ status: 'PENDING' });
+    expect(fdk.payments.size).toBe(0);
+    setFondekaFetch(fakeFetch);
+    await db.mobileMoneyOperation.updateMany({
+      data: { lastCheckedAt: new Date(Date.now() - 120_000) },
+    });
+    await sweep();
+    expect(fdk.payments.size).toBe(1);
+    expect(fdk.payments.get('FDK-1')!.key).toBe(
+      `${(res.body as MobileMoneyOperationDto).id}:payout`,
+    );
+  });
+
+  it('console : paires proposées, catalogue, journal', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    const before = await request(app).get('/api/admin/settings/crypto-offers').set(admin);
+    expect((before.body as CryptoOffersSettingsDto).offers).toEqual(['USDT:TRC20', 'USDT:BEP20']);
+    expect((before.body as CryptoOffersSettingsDto).catalogue.length).toBeGreaterThan(2);
+
+    const res = await request(app)
+      .put('/api/admin/settings/crypto-offers')
+      .set(admin)
+      .send({ offers: ['USDT:BEP20'] });
+    expect(res.status).toBe(200);
+    expect((res.body as CryptoOffersSettingsDto).offers).toEqual(['USDT:BEP20']);
+    expect(await auditCount({ action: 'CRYPTO_OFFERS_UPDATED' })).toBe(1);
+    expect((await deposit(grace.auth)).body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+
+    await request(app).put('/api/admin/settings/crypto-offers').set(admin).send({ offers: [] });
+    expect(
+      (await request(app).get('/api/me/crypto/availability').set(grace.auth)).body,
+    ).toMatchObject({
+      enabled: false,
+    });
+    const bad = await request(app)
+      .put('/api/admin/settings/crypto-offers')
+      .set(admin)
+      .send({ offers: ['DOGE:DOGE'] });
+    expect(bad.status).toBe(400);
+  });
+});

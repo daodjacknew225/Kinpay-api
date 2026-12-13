@@ -53,6 +53,13 @@ const schema = z.object({
   /** Plafond par opération en USD (carte, crypto) hors production ; sans lui, carte et crypto restent fermées. */
   SASPAY_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
   SASPAY_TEST_ALLOWED_PHONES: optional(z.string()),
+  // Crypto money par le partenaire Fondeka (D50). Sans clé ni identifiant Business : désactivée.
+  FONDEKA_API_URL: z.url().default('https://api.fondeka.com'),
+  FONDEKA_BUSINESS_ID: optional(z.string().regex(/^\d+$/)),
+  FONDEKA_API_KEY: optional(z.string().min(10)),
+  FONDEKA_WEBHOOK_SECRET: optional(z.string().min(10)),
+  /** Plafond par opération en USD avec une clé LIVE hors production ; sans lui, crypto fermée. */
+  FONDEKA_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
   // Délai après lequel une opération sans réponse est revérifiée puis, si besoin, déclarée échouée
   MOBILE_MONEY_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(15),
 });

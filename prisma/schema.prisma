@@ -108,6 +108,7 @@ enum FeeOperation {
   MOBILE_MONEY_WITHDRAWAL
   CARD_DEPOSIT
   CRYPTO_DEPOSIT
+  CRYPTO_WITHDRAWAL
   AGENT_DEPOSIT
   AGENT_WITHDRAWAL
   CURRENCY_EXCHANGE
@@ -758,7 +759,14 @@ model MobileMoneyOperation {
   rate           Decimal?             @map("taux") @db.Decimal(28, 12)
   /// Numéro mobile money débité (dépôt) ou crédité (retrait), en E.164
   phone          String?              @map("telephone") @db.VarChar(20)
+  /// SASPAY (mobile money, carte) ou FONDEKA (crypto money, D50)
   provider       String               @default("SASPAY") @map("partenaire") @db.VarChar(20)
+  /// Crypto money (D50) : jeton (USDT…), quantité à payer ou envoyée, adresse de la facture ou du
+  /// destinataire (réseau dans `network`), expiration de la facture
+  cryptoCurrency String?              @map("crypto_devise") @db.VarChar(10)
+  cryptoAmount   Decimal?             @map("crypto_montant") @db.Decimal(36, 18)
+  cryptoAddress  String?              @map("crypto_adresse") @db.VarChar(128)
+  expiresAt      DateTime?            @map("expire_le")
   /// Identifiant de la transaction chez le partenaire
   providerId     String?              @unique @map("partenaire_id") @db.VarChar(64)
   providerRef    String?              @map("partenaire_reference") @db.VarChar(100)

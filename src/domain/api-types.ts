@@ -820,6 +820,66 @@ export interface MobileMoneyAvailabilityDto {
   };
 }
 
+/**
+ * Crypto d'une opération (D50) : jeton et réseau ; adresse de la facture (dépôt) ou du destinataire
+ * (envoi) ; quantité de jetons à payer ou envoyée (null tant que Fondeka ne l'a pas donnée).
+ */
+export interface CryptoDetailsDto {
+  asset: string;
+  assetName: string;
+  network: string;
+  networkName: string;
+  address: string | null;
+  amount: string | null;
+  /** Expiration de la facture (dépôt) : ne plus payer après. */
+  expiresAt: string | null;
+  invoiceUrl: string | null;
+}
+
+/** Paire crypto / réseau proposée (D50). */
+export interface CryptoOfferDto {
+  /** « USDT:TRC20 » */
+  code: string;
+  asset: string;
+  assetName: string;
+  network: string;
+  networkName: string;
+  /** Aide au format d'adresse (« commence par T »). */
+  addressHint: string;
+}
+
+/** Crypto money ouverte ou non, et paires proposées. */
+export interface CryptoAvailabilityDto {
+  enabled: boolean;
+  /** Montants et portefeuille : dollars. */
+  currency: string;
+  offers: CryptoOfferDto[];
+  /** Plafond par opération (clé réelle hors production), sinon null. */
+  testMaxAmount: string | null;
+  /** Environnement de test du partenaire (argent virtuel). */
+  sandbox: boolean;
+}
+
+/** Frais d'une opération crypto, avant confirmation (montants en dollars). */
+export interface CryptoQuoteDto {
+  currency: string;
+  amount: string;
+  /** Frais du partenaire (Fondeka), payés par le client. */
+  providerFee: string;
+  /** Frais KinPay. */
+  fee: string;
+  /** Dépôt : crédité sur le compte (montant − frais KinPay) ; envoi : débité (montant + frais). */
+  accountAmount: string;
+  /** Dépôt : à payer en crypto, en dollars (montant + frais du partenaire) ; envoi : = montant. */
+  payAmount: string;
+}
+
+/** Console : paires ouvertes et catalogue des paires possibles. */
+export interface CryptoOffersSettingsDto {
+  offers: string[];
+  catalogue: CryptoOfferDto[];
+}
+
 /** Opération mobile money : encaissement (dépôt) ou retrait vers un numéro. */
 export interface MobileMoneyOperationDto {
   id: string;
@@ -852,6 +912,8 @@ export interface MobileMoneyOperationDto {
   rate: string;
   /** Page de paiement à ouvrir (carte, crypto, ou opérateur qui ne pousse pas la demande). */
   checkoutUrl: string | null;
+  /** Crypto money (D50) : instructions de la facture ou destinataire de l'envoi ; sinon null. */
+  crypto: CryptoDetailsDto | null;
   failureReason: string | null;
   note: string | null;
   /** Transaction KinPay (dépôt confirmé, ou retrait réservé dès la demande). */

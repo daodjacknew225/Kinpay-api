@@ -31,6 +31,8 @@ import {
   formatMoney,
   formatPhone,
   partnerCountry,
+  CRYPTO_ASSETS,
+  CRYPTO_NETWORKS,
 } from '../../domain';
 import type {
   AdminMobileMoneyInput,
@@ -55,6 +57,7 @@ import { prisma } from '../../lib/prisma';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
 import * as partner from '../../lib/saspay';
+import * as crypto from './crypto.service';
 import type { PartnerCheck, PartnerConfig } from '../../lib/saspay';
 import { recordAudit } from '../audit/audit.service';
 import {
@@ -94,11 +97,11 @@ const SYSTEM: RequestContext = { adminId: null, ip: null, userAgent: 'KinPay (mo
 
 const ZERO = new Prisma.Decimal(0);
 
-const withRelations = {
+export const withRelations = {
   account: true,
   transaction: { select: { number: true, createdAt: true } },
 } as const;
-type OperationRow = Prisma.MobileMoneyOperationGetPayload<{ include: typeof withRelations }>;
+export type OperationRow = Prisma.MobileMoneyOperationGetPayload<{ include: typeof withRelations }>;
 
 // ── Configuration et contrôles ─────────────────────────────────
 
@@ -151,7 +154,11 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
     operators: [...PARTNER_OPERATORS],
     testMaxAmount: cfg?.maxAmount != null ? String(cfg.maxAmount) : null,
     hosted: {
-      methods: cfg?.hosted ? [...HOSTED_METHODS] : [],
+      // Carte par SasPay ; crypto par Fondeka (D50) : « Ajouter » renvoie vers sa propre page
+      methods: [
+        ...(cfg?.hosted ? HOSTED_METHODS.filter((m) => m !== 'CRYPTO') : []),
+        ...((await crypto.cryptoAvailability()).enabled ? (['CRYPTO'] as const) : []),
+      ],
       currency: HOSTED_CURRENCY,
       testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
     },
@@ -275,7 +282,7 @@ function checkGuards(cfg: PartnerConfig, c: Conversion, phone: string): void {
   }
 }
 
-function eligibleAccount(account: Account | null): Account {
+export function eligibleAccount(account: Account | null): Account {
   if (!account) throw AppError.notFound();
   if (account.type === 'AGENT') throw AppError.conflict('MOBILE_MONEY_ACCOUNT_TYPE');
   if (account.status !== 'ACTIVE') throw AppError.conflict('ACCOUNT_BLOCKED_OPERATION');
@@ -483,7 +490,7 @@ export async function quote(q: MobileMoneyQuoteQuery): Promise<MobileMoneyQuoteD
  * Plafonds KYC d'un dépôt, contrôlés à la demande (l'argent n'est pas encore là) : par opération,
  * par jour (dépôts en attente compris) et solde maximum une fois crédité.
  */
-async function depositLimits(
+export async function depositLimits(
   tx: Tx,
   account: Account,
   currency: string,
@@ -529,7 +536,7 @@ async function depositLimits(
  * Même clé déjà utilisée : la même demande est renvoyée, une demande différente est refusée. Le
  * montant comparé est celui saisi (devise du pays).
  */
-async function existingRequest(
+export async function existingRequest(
   key: string,
   expected: { accountId: string; direction: MobileMoneyDirection; amount: Prisma.Decimal },
 ): Promise<OperationRow | null> {
@@ -568,7 +575,7 @@ interface OperationRequest {
   idempotencyKey: string;
 }
 
-function moneyText(
+export function moneyText(
   v: Prisma.Decimal,
   currency: { code: string; symbol: string; decimals: number },
 ) {
@@ -629,7 +636,10 @@ export async function requestHostedDeposit(
   ctx: RequestContext,
 ): Promise<OperationRow> {
   const cfg = config();
-  if (!cfg.hosted) throw new AppError(503, 'MOBILE_MONEY_UNAVAILABLE');
+  // Crypto : par Fondeka depuis D50 (POST /me/crypto/deposits), plus par la page SasPay
+  if (!cfg.hosted || input.method === 'CRYPTO') {
+    throw new AppError(503, 'MOBILE_MONEY_UNAVAILABLE');
+  }
   if (input.currency !== HOSTED_CURRENCY) {
     throw AppError.badRequest('ONLINE_PAYMENT_CURRENCY_UNSUPPORTED');
   }
@@ -764,9 +774,20 @@ function networkName(op: Pick<MobileMoneyOperation, 'country' | 'network' | 'ope
 }
 
 /** « Airtel Money +243 99 … », « Orange Money (Côte d’Ivoire) +225 … », « Carte bancaire ». */
-function meansLabel(
-  op: Pick<MobileMoneyOperation, 'method' | 'operator' | 'phone' | 'country' | 'network'>,
+export function meansLabel(
+  op: Pick<
+    MobileMoneyOperation,
+    'method' | 'operator' | 'phone' | 'country' | 'network' | 'cryptoCurrency' | 'cryptoAddress'
+  >,
 ): string {
+  if (op.cryptoCurrency) {
+    // Crypto money (D50) : « USDT · Tron (TRC20) · TXyz…abcd »
+    const network = CRYPTO_NETWORKS[op.network ?? '']?.name ?? op.network ?? '';
+    const address = op.cryptoAddress
+      ? ` · ${op.cryptoAddress.slice(0, 6)}…${op.cryptoAddress.slice(-4)}`
+      : '';
+    return `${op.cryptoCurrency} · ${network}${address}`;
+  }
   if (op.method !== 'MOBILE_MONEY') return PARTNER_METHOD_LABELS[op.method];
   const where =
     op.country !== HOME_COUNTRY ? ` (${partnerCountry(op.country)?.name ?? op.country})` : '';
@@ -918,7 +939,7 @@ async function submit(id: string, otp: string | null = null): Promise<void> {
     where: { id },
     include: { account: true },
   });
-  if (op.providerId || op.status !== 'PENDING') return;
+  if (op.provider !== 'SASPAY' || op.providerId || op.status !== 'PENDING') return;
   const hosted = op.method !== 'MOBILE_MONEY';
   const network =
     op.method === 'MOBILE_MONEY'
@@ -1020,7 +1041,10 @@ function refusal(err: partner.PartnerRejected, method: PartnerMethod): string {
  */
 export async function settle(
   id: string,
-  check: PartnerCheck,
+  check: PartnerCheck & {
+    /** Dépôt crypto (D50) : montant réellement reçu, à créditer s'il diffère de la facture. */
+    settledAmount?: string | null;
+  },
   failureReason?: string,
 ): Promise<void> {
   if (check.status === 'PENDING') {
@@ -1052,7 +1076,8 @@ export async function settle(
         }
         let transactionId = op.transactionId;
         if (op.direction === 'DEPOSIT') {
-          transactionId = (await postDeposit(tx, op, check.reference)).id;
+          const received = await crypto.reconcileDeposit(tx, op, check.settledAmount ?? null);
+          transactionId = (await postDeposit(tx, received, check.reference)).id;
         }
         await tx.mobileMoneyOperation.update({
           where: { id },
@@ -1063,7 +1088,7 @@ export async function settle(
       }
       if (op.status === 'FAILED') return;
       if (op.direction === 'WITHDRAWAL' && op.transactionId) {
-        await refundWithdrawal(tx, op.transactionId, op.id);
+        await refundWithdrawal(tx, op.transactionId, op.id, op.method);
       }
       await tx.mobileMoneyOperation.update({
         where: { id },
@@ -1110,7 +1135,12 @@ async function postDeposit(tx: Tx, op: MobileMoneyOperation, providerRef: string
 }
 
 /** Remboursement d'un retrait échoué : écritures inverses du retrait réservé. */
-async function refundWithdrawal(tx: Tx, transactionId: string, operationId: string) {
+async function refundWithdrawal(
+  tx: Tx,
+  transactionId: string,
+  operationId: string,
+  method: PartnerMethod,
+) {
   const original = await tx.ledgerTransaction.findUniqueOrThrow({ where: { id: transactionId } });
   if (await tx.ledgerTransaction.findUnique({ where: { reversesId: transactionId } })) return;
   const entries = await tx.ledgerEntry.findMany({ where: { transactionId } });
@@ -1123,7 +1153,10 @@ async function refundWithdrawal(tx: Tx, transactionId: string, operationId: stri
     channel: original.channel,
     operator: original.operator,
     externalRef: original.externalRef,
-    reason: 'Retrait mobile money échoué : remboursement automatique.',
+    reason:
+      method === 'CRYPTO'
+        ? 'Envoi de crypto échoué : remboursement automatique.'
+        : 'Retrait mobile money échoué : remboursement automatique.',
     reversesId: original.id,
     idempotencyKey: `${operationId}-r`,
     createdById: null,
@@ -1161,9 +1194,10 @@ async function audit(
  * `minAgeMs` évite d'interroger le partenaire à chaque rafraîchissement d'écran.
  */
 export async function refresh(id: string, minAgeMs = 0): Promise<void> {
+  const op = await prisma().mobileMoneyOperation.findUnique({ where: { id } });
+  if (op?.provider === 'FONDEKA') return crypto.refreshCrypto(op, minAgeMs);
   const cfg = partner.partnerConfig();
   if (!cfg) return;
-  const op = await prisma().mobileMoneyOperation.findUnique({ where: { id } });
   if (!op || op.status === 'SUCCESS') return;
   if (op.status === 'FAILED' && op.direction === 'WITHDRAWAL') return;
   if (op.lastCheckedAt && Date.now() - op.lastCheckedAt.getTime() < minAgeMs) return;
@@ -1191,7 +1225,8 @@ export async function onPartnerEvent(
   reported: partner.PartnerStatus,
 ): Promise<void> {
   const op = await prisma().mobileMoneyOperation.findUnique({ where: { providerId } });
-  if (!op) return; // Opération d'un autre environnement (même compte SasPay) : ignorée
+  // Opération d'un autre environnement (même compte SasPay) : ignorée
+  if (!op || op.provider !== 'SASPAY') return;
   const cfg = partner.partnerConfig();
   if (!cfg) return;
   try {
@@ -1208,7 +1243,7 @@ export async function onPartnerEvent(
  * dépôt sans réponse est déclaré échoué (un retrait continue d'être suivi, voir l'en-tête).
  */
 export async function sweep(now = new Date()): Promise<void> {
-  if (!partner.partnerConfig()) return;
+  if (!partner.partnerConfig() && !crypto.cryptoConfigured()) return;
   const timeoutMs = env().MOBILE_MONEY_TIMEOUT_MINUTES * 60_000;
   const pending = await prisma().mobileMoneyOperation.findMany({
     where: {
@@ -1222,7 +1257,8 @@ export async function sweep(now = new Date()): Promise<void> {
     try {
       await refresh(op.id);
       const late = now.getTime() - op.createdAt.getTime() > timeoutMs;
-      if (late && op.direction === 'DEPOSIT') {
+      // Facture crypto : son expiration (Fondeka) fait foi, pas le délai du mobile money
+      if (late && op.direction === 'DEPOSIT' && op.provider === 'SASPAY') {
         const current = await prisma().mobileMoneyOperation.findUniqueOrThrow({
           where: { id: op.id },
         });
@@ -1256,7 +1292,7 @@ export function stopSweeper(): void {
 
 // ── Lecture ────────────────────────────────────────────────────
 
-async function load(id: string): Promise<OperationRow> {
+export async function load(id: string): Promise<OperationRow> {
   return prisma().mobileMoneyOperation.findUniqueOrThrow({ where: { id }, include: withRelations });
 }
 
@@ -1286,6 +1322,18 @@ export function toDto(op: OperationRow): MobileMoneyOperationDto {
     localFee: (op.localFee ?? op.fee).toFixed(),
     rate: (op.rate ?? ONE).toFixed(),
     checkoutUrl: op.status === 'PENDING' ? op.checkoutUrl : null,
+    crypto: op.cryptoCurrency
+      ? {
+          asset: op.cryptoCurrency,
+          assetName: CRYPTO_ASSETS[op.cryptoCurrency] ?? op.cryptoCurrency,
+          network: op.network ?? '',
+          networkName: CRYPTO_NETWORKS[op.network ?? '']?.name ?? op.network ?? '',
+          address: op.cryptoAddress,
+          amount: op.cryptoAmount ? op.cryptoAmount.toFixed() : null,
+          expiresAt: op.expiresAt?.toISOString() ?? null,
+          invoiceUrl: op.status === 'PENDING' ? op.checkoutUrl : null,
+        }
+      : null,
     failureReason: op.failureReason,
     note: op.note,
     transactionId: op.transactionId,

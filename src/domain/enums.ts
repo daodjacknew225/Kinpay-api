@@ -125,6 +125,7 @@ export const FEE_OPERATIONS = [
   'MOBILE_MONEY_WITHDRAWAL',
   'CARD_DEPOSIT',
   'CRYPTO_DEPOSIT',
+  'CRYPTO_WITHDRAWAL',
   'AGENT_DEPOSIT',
   'AGENT_WITHDRAWAL',
   'CURRENCY_EXCHANGE',
@@ -140,6 +141,7 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   MOBILE_MONEY_WITHDRAWAL: 'Retrait vers mobile money',
   CARD_DEPOSIT: 'Dépôt par carte bancaire',
   CRYPTO_DEPOSIT: 'Dépôt en crypto',
+  CRYPTO_WITHDRAWAL: 'Envoi de crypto',
   AGENT_DEPOSIT: 'Dépôt chez un agent',
   AGENT_WITHDRAWAL: 'Retrait chez un agent',
   CURRENCY_EXCHANGE: 'Change CDF ↔ USD',
@@ -168,6 +170,7 @@ export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
   MOBILE_MONEY_WITHDRAWAL: 'CLIENT',
   CARD_DEPOSIT: 'CLIENT',
   CRYPTO_DEPOSIT: 'CLIENT',
+  CRYPTO_WITHDRAWAL: 'CLIENT',
   AGENT_DEPOSIT: 'CLIENT',
   AGENT_WITHDRAWAL: 'CLIENT',
   CURRENCY_EXCHANGE: 'CLIENT',
@@ -393,6 +396,70 @@ export const HOSTED_METHODS = ['CARD', 'CRYPTO'] as const satisfies readonly Par
 export type HostedMethod = (typeof HOSTED_METHODS)[number];
 /** Devise des dépôts par carte et en crypto : le partenaire ne les accepte qu'en dollars. */
 export const HOSTED_CURRENCY = 'USD';
+
+/**
+ * Crypto money (D50) par le partenaire Fondeka : facture crypto (ajouter de l'argent) et envoi vers
+ * une adresse externe, montants en dollars, portefeuille en dollars.
+ */
+export const CRYPTO_CURRENCY = 'USD';
+
+/** Réseau blockchain : nom affiché, format d'adresse (contrôle avant envoi) et exemple. */
+export interface CryptoNetwork {
+  name: string;
+  address: RegExp;
+  hint: string;
+}
+
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+export const CRYPTO_NETWORKS: Record<string, CryptoNetwork> = {
+  TRC20: { name: 'Tron (TRC20)', address: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, hint: 'commence par T' },
+  BEP20: { name: 'BNB Smart Chain (BEP20)', address: EVM_ADDRESS, hint: 'commence par 0x' },
+  ERC20: { name: 'Ethereum (ERC20)', address: EVM_ADDRESS, hint: 'commence par 0x' },
+  POLYGON: { name: 'Polygon', address: EVM_ADDRESS, hint: 'commence par 0x' },
+  BASE: { name: 'Base', address: EVM_ADDRESS, hint: 'commence par 0x' },
+  SOLANA: {
+    name: 'Solana',
+    address: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+    hint: '32 à 44 caractères',
+  },
+  BTC: {
+    name: 'Bitcoin',
+    address: /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/,
+    hint: 'commence par bc1, 1 ou 3',
+  },
+};
+
+export const CRYPTO_ASSETS: Record<string, string> = {
+  USDT: 'Tether (USDT)',
+  USDC: 'USD Coin (USDC)',
+  BTC: 'Bitcoin (BTC)',
+  ETH: 'Ether (ETH)',
+};
+
+/** Paires crypto / réseau que la console peut ouvrir (codes de la Fondeka Business API). */
+export const CRYPTO_OFFER_CATALOGUE = [
+  'USDT:TRC20',
+  'USDT:BEP20',
+  'USDT:ERC20',
+  'USDT:POLYGON',
+  'USDT:SOLANA',
+  'USDC:ERC20',
+  'USDC:BEP20',
+  'USDC:POLYGON',
+  'USDC:SOLANA',
+  'USDC:BASE',
+  'BTC:BTC',
+  'ETH:ERC20',
+] as const;
+export type CryptoOfferCode = (typeof CRYPTO_OFFER_CATALOGUE)[number];
+/** Ouvertes par défaut (choix du porteur, 13/12/2026) : USDT sur Tron et BNB Smart Chain. */
+export const DEFAULT_CRYPTO_OFFERS: CryptoOfferCode[] = ['USDT:TRC20', 'USDT:BEP20'];
+
+/** Adresse au format du réseau (espaces retirés) ; ne garantit pas qu'elle existe. */
+export function cryptoAddressValid(network: string, address: string): boolean {
+  const n = CRYPTO_NETWORKS[network];
+  return !!n && n.address.test(address.trim());
+}
 
 /** Réseau mobile money du partenaire : code exact attendu par SasPay et nom affiché. */
 export interface PartnerNetwork {

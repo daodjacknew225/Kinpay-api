@@ -75,6 +75,9 @@ export const AUDIT_ACTIONS = {
   TRANSACTION_TRANSFERRED: { type: 'TRANSACTION', label: 'Envoi entre clients' },
   MOBILE_MONEY_DEPOSIT_REQUESTED: { type: 'TRANSACTION', label: 'Dépôt mobile money demandé' },
   MOBILE_MONEY_WITHDRAWAL_REQUESTED: { type: 'TRANSACTION', label: 'Retrait mobile money demandé' },
+  CRYPTO_DEPOSIT_REQUESTED: { type: 'TRANSACTION', label: 'Dépôt crypto demandé' },
+  CRYPTO_WITHDRAWAL_REQUESTED: { type: 'TRANSACTION', label: 'Envoi de crypto demandé' },
+  CRYPTO_OFFERS_UPDATED: { type: 'SETTINGS', label: 'Cryptos proposées modifiées' },
   MOBILE_MONEY_SUCCEEDED: { type: 'TRANSACTION', label: 'Opération mobile money réussie' },
   MOBILE_MONEY_FAILED: { type: 'TRANSACTION', label: 'Opération mobile money échouée' },
 
