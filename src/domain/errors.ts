@@ -118,6 +118,8 @@ export const ERROR_MESSAGES = {
     'La crypto money est momentanément indisponible. Réessayez dans quelques minutes.',
   CRYPTO_AMOUNT_TOO_LOW: 'Le dépôt en crypto est de 10 $ au minimum (ou l’équivalent en francs).',
   CRYPTO_OFFER_UNAVAILABLE: 'Cette crypto ou ce réseau n’est pas proposé pour le moment.',
+  CRYPTO_WITHDRAWAL_UNAVAILABLE:
+    'L’envoi de cette crypto n’est pas encore ouvert. Réessayez plus tard.',
   CRYPTO_ADDRESS_INVALID: 'Adresse invalide pour ce réseau : vérifiez-la avant d’envoyer.',
   CRYPTO_PRICE_CHANGED:
     'Les frais du réseau ont changé : vérifiez le nouveau montant puis réessayez.',

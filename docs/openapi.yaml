@@ -2764,7 +2764,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/CryptoQuote'
         '400':
-          description: Paire fermée (CRYPTO_OFFER_UNAVAILABLE)
+          description: >-
+            Paire fermée ou refusée par Fondeka (CRYPTO_OFFER_UNAVAILABLE ; à l’envoi
+            CRYPTO_WITHDRAWAL_UNAVAILABLE)
           content:
             application/json:
               schema:
@@ -2901,8 +2903,8 @@ paths:
                 $ref: '#/components/schemas/MobileMoneyOperation'
         '400':
           description: >-
-            Adresse invalide pour le réseau (CRYPTO_ADDRESS_INVALID), paire fermée, PIN erroné
-            (TRANSFER_PIN_INVALID)
+            Adresse invalide pour le réseau (CRYPTO_ADDRESS_INVALID), envoi pas encore ouvert
+            (CRYPTO_WITHDRAWAL_UNAVAILABLE), PIN erroné (TRANSFER_PIN_INVALID)
           content:
             application/json:
               schema:

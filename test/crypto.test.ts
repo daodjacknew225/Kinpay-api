@@ -282,7 +282,12 @@ describe('Crypto money par Fondeka (D50)', () => {
       { currency: 'USD', min: '10' },
       { currency: 'CDF', min: null },
     ]);
-    expect((await send(grace.auth)).body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+    // Envoi fermé : message propre à l'envoi
+    const closedSend = await send(grace.auth);
+    expect(closedSend.body.error.code).toBe('CRYPTO_WITHDRAWAL_UNAVAILABLE');
+    expect(closedSend.body.error.message).toBe(
+      'L’envoi de cette crypto n’est pas encore ouvert. Réessayez plus tard.',
+    );
 
     // Envoi ouvert sur une paire fermée à la réception : proposée, mais pas pour « Recevoir »
     await openPairs(['USDT:TRC20'], ['USDT:BEP20']);
@@ -369,6 +374,29 @@ describe('Crypto money par Fondeka (D50)', () => {
       .query({ direction: 'DEPOSIT', asset: 'BTC', network: 'BTC', amount: '10' })
       .set(grace.auth);
     expect(closed.body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+
+    // Moyen refusé par Fondeka (envois pas encore ouverts chez lui, test du 14/12/2026)
+    const refused = {
+      status: 400,
+      body: {
+        errorCode: 'PAYMENT_METHOD_UNAVAILABLE',
+        message: 'Payment method unavailable',
+        statusCode: 400,
+      },
+    };
+    fdk.next = refused;
+    const payout = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'WITHDRAWAL', asset: 'USDT', network: 'TRC20', amount: '1' })
+      .set(grace.auth);
+    expect(payout.status).toBe(400);
+    expect(payout.body.error.code).toBe('CRYPTO_WITHDRAWAL_UNAVAILABLE');
+    fdk.next = refused;
+    const invoice = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'DEPOSIT', asset: 'USDT', network: 'TRC20', amount: '10' })
+      .set(grace.auth);
+    expect(invoice.body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
   });
 
   it('ajout : facture créée, crédit du dollar à la confirmation, une seule fois', async () => {
@@ -655,7 +683,7 @@ describe('Crypto money par Fondeka (D50)', () => {
       withdrawal: false,
     });
     expect((await send(grace.auth, { network: 'BEP20', address: BSC })).body.error.code).toBe(
-      'CRYPTO_OFFER_UNAVAILABLE',
+      'CRYPTO_WITHDRAWAL_UNAVAILABLE',
     );
     const log = await db.auditLog.findFirst({
       where: { action: 'CRYPTO_OFFERS_UPDATED' },

@@ -361,7 +361,7 @@ async function checkOffer(
   const open = await openOffers();
   const list = direction === 'DEPOSIT' ? open.deposit : open.withdrawal;
   if (!list.includes(`${asset}:${network}` as CryptoOfferCode)) {
-    throw AppError.badRequest('CRYPTO_OFFER_UNAVAILABLE');
+    throw AppError.badRequest(unavailableCode(direction));
   }
 }
 
@@ -419,7 +419,12 @@ async function kinpayFee(
 }
 
 /** Refus ou panne de Fondeka avant l'opération → erreur lisible pour le client. */
-function partnerError(err: unknown): unknown {
+/** Paire fermée ou refusée par Fondeka : message propre à l'envoi (pas encore ouvert). */
+function unavailableCode(direction: MobileMoneyDirection) {
+  return direction === 'WITHDRAWAL' ? 'CRYPTO_WITHDRAWAL_UNAVAILABLE' : 'CRYPTO_OFFER_UNAVAILABLE';
+}
+
+function partnerError(err: unknown, direction: MobileMoneyDirection): unknown {
   if (err instanceof fondeka.FondekaUnavailable) {
     logger.warn({ err: err.message }, 'Fondeka injoignable');
     return new AppError(503, 'CRYPTO_UNAVAILABLE');
@@ -440,7 +445,7 @@ function partnerError(err: unknown): unknown {
         'CRYPTO_NETWORK_NOT_FOUND',
       ].includes(err.code)
     ) {
-      return AppError.badRequest('CRYPTO_OFFER_UNAVAILABLE');
+      return AppError.badRequest(unavailableCode(direction));
     }
     if (/PRICE|MAX_FEE|MAX_GROSS/.test(err.code)) return AppError.conflict('CRYPTO_PRICE_CHANGED');
     return new AppError(503, 'CRYPTO_UNAVAILABLE');
@@ -456,7 +461,7 @@ async function partnerQuote(
   try {
     return new Prisma.Decimal((await fondeka.quote(cfg, direction, input)).fee);
   } catch (err) {
-    throw partnerError(err);
+    throw partnerError(err, direction);
   }
 }
 
