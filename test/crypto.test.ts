@@ -59,7 +59,7 @@ function view(reference: string) {
     amount,
     fee: fdk.fee,
     grossAmount: amount + fdk.fee,
-    currency: 'USD',
+    currency: (p.body['currency'] as string | undefined) ?? 'USD',
     orderReference: p.body['orderReference'],
     failureCode: p.failureCode ?? null,
     failureMessage: p.failureCode ? 'Refus simulé' : null,
@@ -136,7 +136,24 @@ beforeEach(async () => {
   fdk.down = false;
   setFondekaFetch(fakeFetch);
   configure();
+  // Paires des scénarios : USDT sur Tron et BNB Smart Chain, à la réception comme à l'envoi
+  await openPairs(['USDT:TRC20', 'USDT:BEP20'], ['USDT:TRC20', 'USDT:BEP20']);
 });
+
+async function openPairs(deposit: string[] | null, withdrawal: string[] | null) {
+  for (const [key, list] of [
+    ['crypto.offers', deposit],
+    ['crypto.offers.withdrawal', withdrawal],
+  ] as const) {
+    if (list === null) await db.siteSetting.deleteMany({ where: { key } });
+    else
+      await db.siteSetting.upsert({
+        where: { key },
+        create: { key, value: list.join(',') },
+        update: { value: list.join(',') },
+      });
+  }
+}
 afterAll(async () => {
   setFondekaFetch(null);
   process.env = SAVED;
@@ -250,12 +267,34 @@ async function ledgerBalanced(admin: Auth) {
 }
 
 describe('Crypto money par Fondeka (D50)', () => {
-  it('disponibilité : USDT TRC20 et BEP20 par défaut ; fermée sans clé', async () => {
+  it('disponibilité : par défaut USDT TRC20 et ERC20 à la réception, envoi fermé ; fermée sans clé', async () => {
     const grace = await holder();
+    await openPairs(null, null);
     const res = await request(app).get('/api/me/crypto/availability').set(grace.auth);
     const dto = res.body as CryptoAvailabilityDto;
     expect(dto).toMatchObject({ enabled: true, currency: 'USD', sandbox: true });
-    expect(dto.offers.map((o) => o.code)).toEqual(['USDT:TRC20', 'USDT:BEP20']);
+    expect(dto.offers.map((o) => [o.code, o.deposit, o.withdrawal])).toEqual([
+      ['USDT:TRC20', true, false],
+      ['USDT:ERC20', true, false],
+    ]);
+    // Sans cours du dollar : pas de minimum en francs (contrôle par le partenaire)
+    expect(dto.depositCurrencies).toEqual([
+      { currency: 'USD', min: '10' },
+      { currency: 'CDF', min: null },
+    ]);
+    expect((await send(grace.auth)).body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+
+    // Envoi ouvert sur une paire fermée à la réception : proposée, mais pas pour « Recevoir »
+    await openPairs(['USDT:TRC20'], ['USDT:BEP20']);
+    const both = (await request(app).get('/api/me/crypto/availability').set(grace.auth))
+      .body as CryptoAvailabilityDto;
+    expect(both.offers.map((o) => [o.code, o.deposit, o.withdrawal])).toEqual([
+      ['USDT:TRC20', true, false],
+      ['USDT:BEP20', false, true],
+    ]);
+    expect((await deposit(grace.auth, { network: 'BEP20' })).body.error.code).toBe(
+      'CRYPTO_OFFER_UNAVAILABLE',
+    );
 
     // « Ajouter de l'argent » propose la crypto (page à part)
     const mm = await request(app).get('/api/me/mobile-money/availability').set(grace.auth);
@@ -385,6 +424,51 @@ describe('Crypto money par Fondeka (D50)', () => {
     expect(after.body).toMatchObject({ status: 'SUCCESS' });
     expect((after.body as MobileMoneyOperationDto).crypto?.invoiceUrl).toBeNull();
     await ledgerBalanced(admin);
+  });
+
+  it('ajout en francs : facture en CDF, minimum converti, portefeuille CDF crédité', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await db.exchangeRate.create({
+      data: { base: 'USD', quote: 'CDF', buy: '2800', sell: '2900', source: 'MANUAL' },
+    });
+    const avail = (await request(app).get('/api/me/crypto/availability').set(grace.auth))
+      .body as CryptoAvailabilityDto;
+    expect(avail.depositCurrencies).toEqual([
+      { currency: 'USD', min: '10' },
+      { currency: 'CDF', min: '29000' },
+    ]);
+    const low = await deposit(grace.auth, { currency: 'CDF', amount: '28000' });
+    expect(low.body.error.code).toBe('CRYPTO_AMOUNT_TOO_LOW');
+    const quote = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({
+        direction: 'DEPOSIT',
+        asset: 'USDT',
+        network: 'TRC20',
+        amount: '30000',
+        currency: 'cdf',
+      })
+      .set(grace.auth);
+    expect(quote.body).toMatchObject({ currency: 'CDF', amount: '30000', fee: '0' });
+
+    const res = await deposit(grace.auth, { currency: 'CDF', amount: '30000' });
+    expect(res.status).toBe(201);
+    const op = res.body as MobileMoneyOperationDto;
+    expect(op).toMatchObject({ currency: 'CDF', amount: '30000' });
+    expect(fdk.payments.get('FDK-1')!.body).toMatchObject({ amount: 30000, currency: 'CDF' });
+
+    fdk.payments.get('FDK-1')!.status = 'COMPLETED';
+    expect((await webhook('business_api.collection.completed', view('FDK-1'))).status).toBe(200);
+    const cdf = await db.wallet.findFirst({
+      where: { accountId: grace.account.id, currency: 'CDF' },
+    });
+    expect(cdf!.balance.toFixed()).toBe('30000');
+    expect(await usd({ accountId: grace.account.id })).toBe('0');
+    await ledgerBalanced(admin);
+
+    // L'envoi reste en dollars ; une devise hors liste est refusée
+    expect((await deposit(grace.auth, { currency: 'EUR' })).status).toBe(400);
   });
 
   it('ajout : paiement partiel crédité du montant reçu, frais recalculés', async () => {
@@ -551,11 +635,38 @@ describe('Crypto money par Fondeka (D50)', () => {
       .set(admin)
       .send({ offers: ['USDT:BEP20'] });
     expect(res.status).toBe(200);
-    expect((res.body as CryptoOffersSettingsDto).offers).toEqual(['USDT:BEP20']);
+    // Sans withdrawalOffers : l'envoi garde ses paires
+    expect(res.body as CryptoOffersSettingsDto).toMatchObject({
+      offers: ['USDT:BEP20'],
+      withdrawalOffers: ['USDT:TRC20', 'USDT:BEP20'],
+    });
     expect(await auditCount({ action: 'CRYPTO_OFFERS_UPDATED' })).toBe(1);
     expect((await deposit(grace.auth)).body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
 
-    await request(app).put('/api/admin/settings/crypto-offers').set(admin).send({ offers: [] });
+    // Envoi fermé partout : plus d'envoi, la réception continue
+    const closed = await request(app)
+      .put('/api/admin/settings/crypto-offers')
+      .set(admin)
+      .send({ offers: ['USDT:BEP20'], withdrawalOffers: [] });
+    const dto = closed.body as CryptoOffersSettingsDto;
+    expect(dto.withdrawalOffers).toEqual([]);
+    expect(dto.catalogue.find((o) => o.code === 'USDT:BEP20')).toMatchObject({
+      deposit: true,
+      withdrawal: false,
+    });
+    expect((await send(grace.auth, { network: 'BEP20', address: BSC })).body.error.code).toBe(
+      'CRYPTO_OFFER_UNAVAILABLE',
+    );
+    const log = await db.auditLog.findFirst({
+      where: { action: 'CRYPTO_OFFERS_UPDATED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(log?.detail).toBe('Recevoir : USDT:BEP20 · Envoyer : aucune');
+
+    await request(app)
+      .put('/api/admin/settings/crypto-offers')
+      .set(admin)
+      .send({ offers: [], withdrawalOffers: [] });
     expect(
       (await request(app).get('/api/me/crypto/availability').set(grace.auth)).body,
     ).toMatchObject({

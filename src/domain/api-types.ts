@@ -848,21 +848,35 @@ export interface CryptoOfferDto {
   addressHint: string;
   /** Logo de la crypto choisi dans la console (commun à ses réseaux) ; null = pastille par défaut. */
   logoUrl: string | null;
+  /** Ouverte à la réception (« Recevoir », facture). */
+  deposit: boolean;
+  /** Ouverte à l'envoi vers une adresse. */
+  withdrawal: boolean;
+}
+
+/** Devise possible pour un dépôt en crypto, avec son minimum (10 $ ou l'équivalent). */
+export interface CryptoDepositCurrencyDto {
+  currency: string;
+  /** Minimum dans cette devise ; null si le cours du dollar n'est pas saisi (contrôle par le partenaire). */
+  min: string | null;
 }
 
 /** Crypto money ouverte ou non, et paires proposées. */
 export interface CryptoAvailabilityDto {
   enabled: boolean;
-  /** Montants et portefeuille : dollars. */
+  /** Envoi et prix : dollars. */
   currency: string;
+  /** Paires ouvertes à la réception ou à l'envoi (voir deposit / withdrawal). */
   offers: CryptoOfferDto[];
+  /** Devises possibles pour « Recevoir » (portefeuille crédité). */
+  depositCurrencies: CryptoDepositCurrencyDto[];
   /** Plafond par opération (clé réelle hors production), sinon null. */
   testMaxAmount: string | null;
   /** Environnement de test du partenaire (argent virtuel). */
   sandbox: boolean;
 }
 
-/** Frais d'une opération crypto, avant confirmation (montants en dollars). */
+/** Frais d'une opération crypto, avant confirmation (montants dans `currency` : dollars ou francs). */
 export interface CryptoQuoteDto {
   currency: string;
   amount: string;
@@ -903,7 +917,10 @@ export interface CryptoChartDto {
 
 /** Console : paires ouvertes et catalogue des paires possibles. */
 export interface CryptoOffersSettingsDto {
+  /** Ouvertes à la réception. */
   offers: string[];
+  /** Ouvertes à l'envoi. */
+  withdrawalOffers: string[];
   catalogue: CryptoOfferDto[];
 }
 

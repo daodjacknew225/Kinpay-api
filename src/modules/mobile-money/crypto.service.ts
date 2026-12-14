@@ -17,6 +17,7 @@ import type { MobileMoneyOperation } from '@prisma/client';
 import {
   CRYPTO_ASSETS,
   CRYPTO_CURRENCY,
+  CRYPTO_DEPOSIT_CURRENCIES,
   CRYPTO_DEPOSIT_MIN,
   CRYPTO_NETWORKS,
   CRYPTO_OFFER_CATALOGUE,
@@ -70,6 +71,8 @@ import type { OperationRow } from './mobile-money.service';
 
 /** Paires ouvertes aux clients (console), dans la table clé / valeur `parametres_site`. */
 const OFFERS_KEY = 'crypto.offers';
+/** Paires ouvertes à l'envoi ; absent = aucune (fermé par défaut, en attente de Fondeka). */
+const WITHDRAWAL_OFFERS_KEY = 'crypto.offers.withdrawal';
 
 // ── Configuration et paires proposées ──────────────────────────
 
@@ -83,7 +86,16 @@ function config(): FondekaConfig {
   return cfg;
 }
 
-function offerDto(code: string, logos: ReadonlyMap<string, string>): CryptoOfferDto {
+interface OpenOffers {
+  deposit: readonly CryptoOfferCode[];
+  withdrawal: readonly CryptoOfferCode[];
+}
+
+function offerDto(
+  code: CryptoOfferCode,
+  logos: ReadonlyMap<string, string>,
+  open: OpenOffers,
+): CryptoOfferDto {
   const [asset = '', network = ''] = code.split(':');
   const n = CRYPTO_NETWORKS[network];
   return {
@@ -94,6 +106,8 @@ function offerDto(code: string, logos: ReadonlyMap<string, string>): CryptoOffer
     networkName: n?.name ?? network,
     addressHint: n?.hint ?? '',
     logoUrl: cryptoLogoUrl(asset, logos.get(asset) ?? null),
+    deposit: open.deposit.includes(code),
+    withdrawal: open.withdrawal.includes(code),
   };
 }
 
@@ -193,63 +207,126 @@ async function removeLogoFile(key: string | null): Promise<void> {
   }
 }
 
-export async function cryptoOffers(): Promise<CryptoOfferCode[]> {
-  const row = await prisma().siteSetting.findUnique({ where: { key: OFFERS_KEY } });
-  if (row?.value == null) return [...DEFAULT_CRYPTO_OFFERS];
+async function savedOffers(key: string, fallback: readonly CryptoOfferCode[]) {
+  const row = await prisma().siteSetting.findUnique({ where: { key } });
+  if (row?.value == null) return [...fallback];
   const saved = row.value.split(',').map((c) => c.trim());
   return CRYPTO_OFFER_CATALOGUE.filter((c) => saved.includes(c));
 }
 
+/** Paires ouvertes à la réception (« Recevoir ») et à l'envoi. */
+export async function openOffers(): Promise<OpenOffers> {
+  const [deposit, withdrawal] = await Promise.all([
+    savedOffers(OFFERS_KEY, DEFAULT_CRYPTO_OFFERS),
+    savedOffers(WITHDRAWAL_OFFERS_KEY, []),
+  ]);
+  return { deposit, withdrawal };
+}
+
 export async function offersSettings(): Promise<CryptoOffersSettingsDto> {
-  const logos = await cryptoLogoKeys();
+  const [logos, open] = await Promise.all([cryptoLogoKeys(), openOffers()]);
   return {
-    offers: await cryptoOffers(),
-    catalogue: CRYPTO_OFFER_CATALOGUE.map((code) => offerDto(code, logos)),
+    offers: [...open.deposit],
+    withdrawalOffers: [...open.withdrawal],
+    catalogue: CRYPTO_OFFER_CATALOGUE.map((code) => offerDto(code, logos, open)),
   };
+}
+
+function offersText(list: readonly string[]): string {
+  return list.length ? list.join(', ') : 'aucune';
 }
 
 export async function updateOffers(
   input: CryptoOffersInput,
   ctx: RequestContext,
 ): Promise<CryptoOffersSettingsDto> {
-  const before = await cryptoOffers();
-  const offers = CRYPTO_OFFER_CATALOGUE.filter((c) => input.offers.includes(c));
+  const before = await openOffers();
+  const deposit = CRYPTO_OFFER_CATALOGUE.filter((c) => input.offers.includes(c));
+  const withdrawal = input.withdrawalOffers
+    ? CRYPTO_OFFER_CATALOGUE.filter((c) => input.withdrawalOffers!.includes(c))
+    : [...before.withdrawal];
   await prisma().$transaction(async (tx) => {
-    await tx.siteSetting.upsert({
-      where: { key: OFFERS_KEY },
-      create: { key: OFFERS_KEY, value: offers.join(','), updatedById: ctx.adminId },
-      update: { value: offers.join(','), updatedById: ctx.adminId },
-    });
+    for (const [key, list] of [
+      [OFFERS_KEY, deposit],
+      [WITHDRAWAL_OFFERS_KEY, withdrawal],
+    ] as const) {
+      await tx.siteSetting.upsert({
+        where: { key },
+        create: { key, value: list.join(','), updatedById: ctx.adminId },
+        update: { value: list.join(','), updatedById: ctx.adminId },
+      });
+    }
     await recordAudit(tx, ctx, {
       action: 'CRYPTO_OFFERS_UPDATED',
       targetType: 'SETTINGS',
       targetId: OFFERS_KEY,
       targetLabel: 'Crypto money',
-      detail: offers.length ? offers.join(', ') : 'Aucune crypto proposée',
-      before: { offers: before },
-      after: { offers },
+      detail: `Recevoir : ${offersText(deposit)} · Envoyer : ${offersText(withdrawal)}`,
+      before: { offers: before.deposit, withdrawalOffers: before.withdrawal },
+      after: { offers: deposit, withdrawalOffers: withdrawal },
     });
   });
   return offersSettings();
 }
 
+/** Minimum d'un dépôt dans la devise : 10 $, ou l'équivalent au cours de vente KinPay du dollar. */
+async function depositMin(tx: Tx, currency: string): Promise<Prisma.Decimal | null> {
+  const min = new Prisma.Decimal(CRYPTO_DEPOSIT_MIN);
+  if (currency === CRYPTO_CURRENCY) return min;
+  const rate = await mm.cdfRate(tx, CRYPTO_CURRENCY);
+  const target = await mm.cdfRate(tx, currency);
+  if (!rate || !target) return null;
+  return min.times(rate.sell).dividedBy(target.buy).toDecimalPlaces(0, Prisma.Decimal.ROUND_UP);
+}
+
+/** Devises possibles pour « Recevoir » : actives, avec leur minimum. */
+async function depositCurrencies(): Promise<{ currency: string; min: string | null }[]> {
+  const db = prisma();
+  const active = await db.currency.findMany({
+    where: { code: { in: [...CRYPTO_DEPOSIT_CURRENCIES] }, kind: 'FIAT', isActive: true },
+  });
+  const codes = CRYPTO_DEPOSIT_CURRENCIES.filter((c) => active.some((a) => a.code === c));
+  return Promise.all(
+    codes.map(async (currency) => ({
+      currency,
+      min: (await depositMin(db, currency))?.toFixed() ?? null,
+    })),
+  );
+}
+
 export async function cryptoAvailability(): Promise<CryptoAvailabilityDto> {
   const cfg = fondeka.fondekaConfig();
-  const offers = cfg ? await cryptoOffers() : [];
-  const logos = offers.length ? await cryptoLogoKeys() : new Map<string, string>();
+  const open = cfg ? await openOffers() : { deposit: [], withdrawal: [] };
+  const codes = CRYPTO_OFFER_CATALOGUE.filter(
+    (c) => open.deposit.includes(c) || open.withdrawal.includes(c),
+  );
+  const logos = codes.length ? await cryptoLogoKeys() : new Map<string, string>();
   return {
-    enabled: offers.length > 0,
+    enabled: codes.length > 0,
     currency: CRYPTO_CURRENCY,
-    offers: offers.map((code) => offerDto(code, logos)),
+    offers: codes.map((code) => offerDto(code, logos, open)),
+    depositCurrencies: open.deposit.length ? await depositCurrencies() : [],
     testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
     sandbox: cfg?.sandbox ?? false,
   };
 }
 
+/** « Ajouter de l'argent » peut proposer la crypto : au moins une paire ouverte à la réception. */
+export async function cryptoDepositOpen(): Promise<boolean> {
+  return !!fondeka.fondekaConfig() && (await openOffers()).deposit.length > 0;
+}
+
 /** Cryptos proposées aux clients (une fois chacune, dans l'ordre du catalogue). */
 async function offeredAssets(): Promise<string[]> {
   if (!fondeka.fondekaConfig()) return [];
-  return [...new Set((await cryptoOffers()).map((code) => code.split(':')[0]!))];
+  const open = await openOffers();
+  return [
+    ...new Set(
+      CRYPTO_OFFER_CATALOGUE.filter(
+        (c) => open.deposit.includes(c) || open.withdrawal.includes(c),
+      ).map((code) => code.split(':')[0]!),
+    ),
+  ];
 }
 
 /** Prix indicatifs, en dollars, des cryptos proposées (D50). */
@@ -276,23 +353,48 @@ export async function cryptoChart(q: CryptoChartQuery): Promise<CryptoChartDto> 
   };
 }
 
-async function checkOffer(asset: string, network: string): Promise<void> {
-  if (!(await cryptoOffers()).includes(`${asset}:${network}` as CryptoOfferCode)) {
+async function checkOffer(
+  direction: MobileMoneyDirection,
+  asset: string,
+  network: string,
+): Promise<void> {
+  const open = await openOffers();
+  const list = direction === 'DEPOSIT' ? open.deposit : open.withdrawal;
+  if (!list.includes(`${asset}:${network}` as CryptoOfferCode)) {
     throw AppError.badRequest('CRYPTO_OFFER_UNAVAILABLE');
   }
 }
 
-/** Dépôt : 10 $ au moins (minimum Fondeka des factures crypto). */
-function checkMin(direction: MobileMoneyDirection, amount: Prisma.Decimal): void {
-  if (direction === 'DEPOSIT' && amount.lessThan(CRYPTO_DEPOSIT_MIN)) {
-    throw AppError.badRequest('CRYPTO_AMOUNT_TOO_LOW');
-  }
+/** Dépôt : 10 $ au moins, ou l'équivalent (minimum Fondeka des factures crypto). */
+async function checkMin(
+  tx: Tx,
+  direction: MobileMoneyDirection,
+  currency: string,
+  amount: Prisma.Decimal,
+): Promise<void> {
+  if (direction !== 'DEPOSIT') return;
+  const min = await depositMin(tx, currency);
+  if (min && amount.lessThan(min)) throw AppError.badRequest('CRYPTO_AMOUNT_TOO_LOW');
 }
 
-function checkMax(cfg: FondekaConfig, amount: Prisma.Decimal): void {
-  if (cfg.maxAmountUsd != null && amount.greaterThan(cfg.maxAmountUsd)) {
-    throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+/** Plafond de test (dollars) : un montant en francs est converti au cours d'achat du dollar. */
+async function checkMax(
+  tx: Tx,
+  cfg: FondekaConfig,
+  currency: string,
+  amount: Prisma.Decimal,
+): Promise<void> {
+  if (cfg.maxAmountUsd == null) return;
+  let usd = amount;
+  if (currency !== CRYPTO_CURRENCY) {
+    const [rate, local] = await Promise.all([
+      mm.cdfRate(tx, CRYPTO_CURRENCY),
+      mm.cdfRate(tx, currency),
+    ]);
+    if (!rate || !local) throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
+    usd = amount.times(local.sell).dividedBy(rate.buy);
   }
+  if (usd.greaterThan(cfg.maxAmountUsd)) throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
 }
 
 // ── Frais et devis ─────────────────────────────────────────────
@@ -330,7 +432,14 @@ function partnerError(err: unknown): unknown {
     if (['CRYPTO_ADDRESS_INVALID', 'INVALID_DESTINATION'].includes(err.code)) {
       return AppError.badRequest('CRYPTO_ADDRESS_INVALID');
     }
-    if (['PAYMENT_METHOD_UNAVAILABLE', 'CRYPTO_NETWORK_UNAVAILABLE'].includes(err.code)) {
+    if (/minimum/i.test(err.message)) return AppError.badRequest('CRYPTO_AMOUNT_TOO_LOW');
+    if (
+      [
+        'PAYMENT_METHOD_UNAVAILABLE',
+        'CRYPTO_NETWORK_UNAVAILABLE',
+        'CRYPTO_NETWORK_NOT_FOUND',
+      ].includes(err.code)
+    ) {
       return AppError.badRequest('CRYPTO_OFFER_UNAVAILABLE');
     }
     if (/PRICE|MAX_FEE|MAX_GROSS/.test(err.code)) return AppError.conflict('CRYPTO_PRICE_CHANGED');
@@ -354,11 +463,14 @@ async function partnerQuote(
 /** Frais (Fondeka et KinPay) d'une opération crypto, affichés avant la confirmation. */
 export async function cryptoQuote(q: CryptoQuoteQuery): Promise<CryptoQuoteDto> {
   const cfg = config();
-  await checkOffer(q.asset, q.network);
+  await checkOffer(q.direction, q.asset, q.network);
   const db = prisma();
-  const currency = await operationCurrency(db, CRYPTO_CURRENCY);
+  const currency = await operationCurrency(
+    db,
+    q.direction === 'DEPOSIT' ? q.currency : CRYPTO_CURRENCY,
+  );
   const amount = toAmount(q.amount, currency.decimals);
-  checkMin(q.direction, amount);
+  await checkMin(db, q.direction, currency.code, amount);
   const providerFee = await partnerQuote(cfg, q.direction, {
     amount: amount.toFixed(),
     currency: currency.code,
@@ -389,11 +501,11 @@ export async function requestCryptoDeposit(
   ctx: RequestContext,
 ): Promise<OperationRow> {
   const cfg = config();
-  await checkOffer(input.asset, input.network);
-  const currency = await operationCurrency(prisma(), CRYPTO_CURRENCY);
+  await checkOffer('DEPOSIT', input.asset, input.network);
+  const currency = await operationCurrency(prisma(), input.currency);
   const amount = toAmount(input.amount, currency.decimals);
-  checkMin('DEPOSIT', amount);
-  checkMax(cfg, amount);
+  await checkMin(prisma(), 'DEPOSIT', currency.code, amount);
+  await checkMax(prisma(), cfg, currency.code, amount);
   const already = await mm.existingRequest(input.idempotencyKey, {
     accountId: input.accountId,
     direction: 'DEPOSIT',
@@ -448,14 +560,14 @@ export async function requestCryptoWithdrawal(
   ctx: RequestContext,
 ): Promise<OperationRow> {
   const cfg = config();
-  await checkOffer(input.asset, input.network);
+  await checkOffer('WITHDRAWAL', input.asset, input.network);
   const address = input.address.trim();
   if (!cryptoAddressValid(input.network, address)) {
     throw AppError.badRequest('CRYPTO_ADDRESS_INVALID');
   }
   const currency = await operationCurrency(prisma(), CRYPTO_CURRENCY);
   const amount = toAmount(input.amount, currency.decimals);
-  checkMax(cfg, amount);
+  await checkMax(prisma(), cfg, currency.code, amount);
   const already = await mm.existingRequest(input.idempotencyKey, {
     accountId: input.accountId,
     direction: 'WITHDRAWAL',

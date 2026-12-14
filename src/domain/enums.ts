@@ -404,6 +404,12 @@ export const HOSTED_CURRENCY = 'USD';
 export const CRYPTO_CURRENCY = 'USD';
 /** Minimum d'un dépôt en crypto chez Fondeka (en dessous, la facture est refusée). */
 export const CRYPTO_DEPOSIT_MIN = '10';
+/**
+ * Portefeuilles crédités par un dépôt en crypto (facture Fondeka dans cette devise ; test du
+ * 14/12/2026). L'envoi reste en dollars : Fondeka refuse les envois crypto en francs.
+ */
+export const CRYPTO_DEPOSIT_CURRENCIES = ['USD', 'CDF'] as const;
+export type CryptoDepositCurrency = (typeof CRYPTO_DEPOSIT_CURRENCIES)[number];
 
 /** Réseau blockchain : nom affiché, format d'adresse (contrôle avant envoi) et exemple. */
 export interface CryptoNetwork {
@@ -449,8 +455,11 @@ export const CRYPTO_OFFER_CATALOGUE = [
 export const CRYPTO_CHART_RANGES = ['1D', '1W', '1M', '1Y'] as const;
 export type CryptoChartRange = (typeof CRYPTO_CHART_RANGES)[number];
 export type CryptoOfferCode = (typeof CRYPTO_OFFER_CATALOGUE)[number];
-/** Ouvertes par défaut (choix du porteur, 13/12/2026) : USDT sur Tron et BNB Smart Chain. */
-export const DEFAULT_CRYPTO_OFFERS: CryptoOfferCode[] = ['USDT:TRC20', 'USDT:BEP20'];
+/**
+ * Ouvertes par défaut à la réception : USDT sur Tron et Ethereum (test Fondeka du 14/12/2026 : les
+ * factures BEP20 y sont désactivées). L'envoi est fermé par défaut sur toutes les paires.
+ */
+export const DEFAULT_CRYPTO_OFFERS: CryptoOfferCode[] = ['USDT:TRC20', 'USDT:ERC20'];
 
 /** Adresse au format du réseau (espaces retirés) ; ne garantit pas qu'elle existe. */
 export function cryptoAddressValid(network: string, address: string): boolean {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CRYPTO_CHART_RANGES,
+  CRYPTO_DEPOSIT_CURRENCIES,
   CRYPTO_NETWORKS,
   CRYPTO_OFFER_CATALOGUE,
   MOBILE_MONEY_DIRECTIONS,
@@ -37,12 +38,21 @@ function checkAddress(v: { network: string; address: string }, ctx: z.Refinement
   }
 }
 
-/** Frais d'une opération crypto (D50), affichés avant la confirmation ; montant en dollars. */
+/** Devise du dépôt (portefeuille crédité) : dollars par défaut, ou francs. */
+const depositCurrencySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .pipe(z.enum(CRYPTO_DEPOSIT_CURRENCIES, { error: 'Devise non prise en charge.' }))
+  .default('USD');
+
+/** Frais d'une opération crypto, affichés avant la confirmation (envoi : toujours en dollars). */
 export const cryptoQuoteQuerySchema = z.object({
   direction: z.enum(MOBILE_MONEY_DIRECTIONS),
   asset: assetSchema,
   network: networkSchema,
   amount: ledgerAmountSchema,
+  currency: depositCurrencySchema,
 });
 export type CryptoQuoteQuery = z.infer<typeof cryptoQuoteQuerySchema>;
 
@@ -58,6 +68,7 @@ export const spaceCryptoDepositSchema = z.object({
   asset: assetSchema,
   network: networkSchema,
   amount: ledgerAmountSchema,
+  currency: depositCurrencySchema,
   idempotencyKey: idempotencyKeySchema,
 });
 export type SpaceCryptoDepositInput = z.infer<typeof spaceCryptoDepositSchema>;
@@ -77,9 +88,13 @@ export const spaceCryptoWithdrawalSchema = z
 export type SpaceCryptoWithdrawalInput = z.infer<typeof spaceCryptoWithdrawalSchema>;
 
 /** Console : paires crypto / réseau ouvertes aux clients. */
+const offerListSchema = z
+  .array(z.enum(CRYPTO_OFFER_CATALOGUE, { error: 'Paire crypto inconnue.' }))
+  .max(CRYPTO_OFFER_CATALOGUE.length);
+
+/** Console : paires ouvertes à la réception (offers) et à l'envoi (withdrawalOffers, facultatif). */
 export const cryptoOffersSchema = z.object({
-  offers: z
-    .array(z.enum(CRYPTO_OFFER_CATALOGUE, { error: 'Paire crypto inconnue.' }))
-    .max(CRYPTO_OFFER_CATALOGUE.length),
+  offers: offerListSchema,
+  withdrawalOffers: offerListSchema.optional(),
 });
 export type CryptoOffersInput = z.infer<typeof cryptoOffersSchema>;

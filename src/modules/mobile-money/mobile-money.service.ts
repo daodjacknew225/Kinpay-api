@@ -157,7 +157,7 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
       // Carte par SasPay ; crypto par Fondeka (D50) : « Ajouter » renvoie vers sa propre page
       methods: [
         ...(cfg?.hosted ? HOSTED_METHODS.filter((m) => m !== 'CRYPTO') : []),
-        ...((await crypto.cryptoAvailability()).enabled ? (['CRYPTO'] as const) : []),
+        ...((await crypto.cryptoDepositOpen()) ? (['CRYPTO'] as const) : []),
       ],
       currency: HOSTED_CURRENCY,
       testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,

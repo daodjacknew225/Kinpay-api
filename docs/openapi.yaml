@@ -2748,6 +2748,14 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/Decimal'
+        - name: currency
+          in: query
+          required: false
+          description: Dépôt seulement (USD ou CDF) ; l'envoi est toujours en dollars
+          schema:
+            type: string
+            enum: [USD, CDF]
+            default: USD
       responses:
         '200':
           description: Devis
@@ -6240,7 +6248,8 @@ components:
         ]
     CryptoOffer:
       type: object
-      required: [code, asset, assetName, network, networkName, addressHint, logoUrl]
+      required:
+        [code, asset, assetName, network, networkName, addressHint, logoUrl, deposit, withdrawal]
       properties:
         code:
           $ref: '#/components/schemas/CryptoOfferCode'
@@ -6248,6 +6257,12 @@ components:
           type: string
           nullable: true
           description: Logo de la crypto (commun à ses réseaux) ; null = pastille par défaut
+        deposit:
+          type: boolean
+          description: Ouverte à la réception (« Recevoir »)
+        withdrawal:
+          type: boolean
+          description: Ouverte à l'envoi
         asset:
           type: string
         assetName:
@@ -6260,17 +6275,23 @@ components:
           type: string
     CryptoAvailability:
       type: object
-      required: [enabled, currency, offers, testMaxAmount, sandbox]
+      required: [enabled, currency, offers, depositCurrencies, testMaxAmount, sandbox]
       properties:
         enabled:
           type: boolean
         currency:
           type: string
-          description: Devise des montants et du portefeuille crédité ou débité (USD)
+          description: Devise de l'envoi et des prix (USD)
         offers:
           type: array
+          description: Paires ouvertes à la réception ou à l'envoi (voir deposit / withdrawal)
           items:
             $ref: '#/components/schemas/CryptoOffer'
+        depositCurrencies:
+          type: array
+          description: Devises possibles pour « Recevoir » (portefeuille crédité), avec leur minimum
+          items:
+            $ref: '#/components/schemas/CryptoDepositCurrency'
         testMaxAmount:
           type: string
           nullable: true
@@ -6377,12 +6398,29 @@ components:
           type: string
           nullable: true
           description: Page de la facture Fondeka (tant qu'elle est en attente)
+    CryptoDepositCurrency:
+      type: object
+      required: [currency, min]
+      properties:
+        currency:
+          type: string
+          enum: [USD, CDF]
+        min:
+          $ref: '#/components/schemas/Decimal'
+          nullable: true
+          description: 10 $ ou l'équivalent au cours de vente du dollar ; null sans cours saisi
     CryptoOffersSettings:
       type: object
-      required: [offers, catalogue]
+      required: [offers, withdrawalOffers, catalogue]
       properties:
         offers:
           type: array
+          description: Ouvertes à la réception (« Recevoir »)
+          items:
+            $ref: '#/components/schemas/CryptoOfferCode'
+        withdrawalOffers:
+          type: array
+          description: Ouvertes à l'envoi (aucune par défaut)
           items:
             $ref: '#/components/schemas/CryptoOfferCode'
         catalogue:
@@ -6395,6 +6433,12 @@ components:
       properties:
         offers:
           type: array
+          description: Ouvertes à la réception
+          items:
+            $ref: '#/components/schemas/CryptoOfferCode'
+        withdrawalOffers:
+          type: array
+          description: Ouvertes à l'envoi ; absent = inchangé
           items:
             $ref: '#/components/schemas/CryptoOfferCode'
     SpaceCryptoDepositInput:
@@ -6407,7 +6451,12 @@ components:
           type: string
         amount:
           $ref: '#/components/schemas/Decimal'
-          description: En dollars, montant à créditer avant frais KinPay
+          description: Dans `currency`, montant à créditer avant frais KinPay
+        currency:
+          type: string
+          enum: [USD, CDF]
+          default: USD
+          description: Portefeuille crédité (facture Fondeka dans cette devise)
         idempotencyKey:
           $ref: '#/components/schemas/IdempotencyKey'
     SpaceCryptoWithdrawalInput:

@@ -116,7 +116,7 @@ export const ERROR_MESSAGES = {
     'Ce réseau n’est pas ouvert pour le moment chez notre partenaire. Choisissez un autre réseau.',
   CRYPTO_UNAVAILABLE:
     'La crypto money est momentanément indisponible. Réessayez dans quelques minutes.',
-  CRYPTO_AMOUNT_TOO_LOW: 'Le dépôt en crypto est de 10 $ au minimum.',
+  CRYPTO_AMOUNT_TOO_LOW: 'Le dépôt en crypto est de 10 $ au minimum (ou l’équivalent en francs).',
   CRYPTO_OFFER_UNAVAILABLE: 'Cette crypto ou ce réseau n’est pas proposé pour le moment.',
   CRYPTO_ADDRESS_INVALID: 'Adresse invalide pour ce réseau : vérifiez-la avant d’envoyer.',
   CRYPTO_PRICE_CHANGED:
