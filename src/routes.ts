@@ -31,6 +31,7 @@ export function apiRoutes(): Router {
   // ── Public ──────────────────────────────────────────────
   api.get('/public/site-settings', publicController.siteSettings);
   api.get('/public/currencies/:code/logo', publicController.currencyLogo);
+  api.get('/public/crypto/:asset/logo', publicController.cryptoLogo);
 
   // ── Documents privés (lien signé de 5 min, voir lib/storage.ts) ──
   api.get('/files/*key', files.download);
@@ -145,6 +146,18 @@ export function apiRoutes(): Router {
     '/settings/crypto-offers',
     requirePermission('CURRENCIES', 'EDIT'),
     crypto.updateOffers,
+  );
+  // Logo d'une crypto (commun à ses réseaux) : image envoyée telle quelle, 200 Ko au plus
+  admin.put(
+    '/settings/crypto-offers/logos/:asset',
+    requirePermission('CURRENCIES', 'EDIT'),
+    express.raw({ type: [...CURRENCY_LOGO_TYPES], limit: CURRENCY_LOGO_MAX_BYTES }),
+    crypto.uploadLogo,
+  );
+  admin.delete(
+    '/settings/crypto-offers/logos/:asset',
+    requirePermission('CURRENCIES', 'EDIT'),
+    crypto.removeLogo,
   );
   // Mobile money hors RDC (D47) : pays, taux de leur devise, grilles de frais par pays
   admin.get(

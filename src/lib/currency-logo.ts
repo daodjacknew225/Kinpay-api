@@ -25,9 +25,24 @@ export function logoContentType(key: string): CurrencyLogoType | null {
   return imageTypeOfKey(key);
 }
 
+/** Suffixe aléatoire de la clé : sert de version d'URL (cache navigateur). */
+function keyVersion(key: string): string | undefined {
+  return key.split('/').pop()!.split('.')[0]!.split('-').pop();
+}
+
 /** Adresse publique du logo ; le suffixe aléatoire de la clé sert de version (cache navigateur). */
 export function logoUrl(code: string, key: string | null): string | null {
   if (!key) return null;
-  const version = key.split('/').pop()!.split('.')[0]!.split('-').pop();
-  return `/api/public/currencies/${encodeURIComponent(code)}/logo?v=${version}`;
+  return `/api/public/currencies/${encodeURIComponent(code)}/logo?v=${keyVersion(key)}`;
+}
+
+/** Logo d'une crypto de la crypto money (D50) : clé de stockage d'un nouvel envoi. */
+export function cryptoLogoStorageKey(asset: string, type: CurrencyLogoType): string {
+  return `logos/crypto/${asset.toLowerCase()}-${randomBytes(6).toString('hex')}.${IMAGE_EXTENSIONS[type]}`;
+}
+
+/** Adresse publique du logo d'une crypto (D50), versionnée comme celle des devises. */
+export function cryptoLogoUrl(asset: string, key: string | null): string | null {
+  if (!key) return null;
+  return `/api/public/crypto/${encodeURIComponent(asset)}/logo?v=${keyVersion(key)}`;
 }

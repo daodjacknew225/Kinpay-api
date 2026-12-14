@@ -760,6 +760,71 @@ paths:
                 $ref: '#/components/schemas/RateAutomation'
         '502':
           description: Fournisseur de taux injoignable (MARKET_RATE_UNAVAILABLE)
+  /admin/settings/crypto-offers/logos/{asset}:
+    put:
+      tags:
+        - Paramètres
+      summary: Remplace le logo d'une crypto, commun à ses réseaux (image brute, 200 Ko au plus ; D50)
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema:
+            type: string
+            example: USDT
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Paires et catalogue, avec l'adresse du nouveau logo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoOffersSettings'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - Paramètres
+      summary: Retire le logo d'une crypto (retour à la pastille par défaut ; D50)
+      x-permission: CURRENCIES:EDIT
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paires et catalogue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoOffersSettings'
+        '404':
+          $ref: '#/components/responses/Error'
   /admin/settings/crypto-offers:
     get:
       tags:
@@ -2986,6 +3051,32 @@ paths:
       responses:
         '204':
           description: Retiré
+        '404':
+          $ref: '#/components/responses/Error'
+  /public/crypto/{asset}/logo:
+    get:
+      tags:
+        - Public
+      summary: Logo d'une crypto de la crypto money (public, mis en cache une journée ; D50)
+      security: []
+      parameters:
+        - in: path
+          name: asset
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
         '404':
           $ref: '#/components/responses/Error'
   /public/currencies/{code}/logo:
@@ -6149,10 +6240,14 @@ components:
         ]
     CryptoOffer:
       type: object
-      required: [code, asset, assetName, network, networkName, addressHint]
+      required: [code, asset, assetName, network, networkName, addressHint, logoUrl]
       properties:
         code:
           $ref: '#/components/schemas/CryptoOfferCode'
+        logoUrl:
+          type: string
+          nullable: true
+          description: Logo de la crypto (commun à ses réseaux) ; null = pastille par défaut
         asset:
           type: string
         assetName:

@@ -568,6 +568,64 @@ describe('Crypto money par Fondeka (D50)', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('console : logo d’une crypto, commun à ses réseaux, servi publiquement, retiré', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    const PNG = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(64, 1),
+    ]);
+    const up = await request(app)
+      .put('/api/admin/settings/crypto-offers/logos/usdt')
+      .set(admin)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(up.status).toBe(200);
+    const settings = up.body as CryptoOffersSettingsDto;
+    const usdt = settings.catalogue.filter((o) => o.asset === 'USDT');
+    expect(usdt).toHaveLength(3);
+    const url = usdt[0]!.logoUrl!;
+    expect(url).toMatch(/^\/api\/public\/crypto\/USDT\/logo\?v=[0-9a-f]{12}$/);
+    expect(usdt.every((o) => o.logoUrl === url)).toBe(true);
+    expect(settings.catalogue.find((o) => o.asset === 'BTC')!.logoUrl).toBeNull();
+    expect(await auditCount({ action: 'CRYPTO_LOGO_UPDATED' })).toBe(1);
+
+    // Espace client et lecture publique, sans jeton
+    const avail = await request(app).get('/api/me/crypto/availability').set(grace.auth);
+    expect((avail.body as CryptoAvailabilityDto).offers.map((o) => o.logoUrl)).toEqual([url, url]);
+    const logo = await request(app).get(url);
+    expect(logo.status).toBe(200);
+    expect(logo.headers['content-type']).toBe('image/png');
+    expect(Buffer.compare(logo.body as Buffer, PNG)).toBe(0);
+
+    // Refus : format, crypto inconnue, sans droit d'édition
+    const bad = await request(app)
+      .put('/api/admin/settings/crypto-offers/logos/USDT')
+      .set(admin)
+      .set('Content-Type', 'image/png')
+      .send(Buffer.from('pas une image'));
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('CURRENCY_LOGO_INVALID');
+    const unknown = await request(app)
+      .put('/api/admin/settings/crypto-offers/logos/DOGE')
+      .set(admin)
+      .set('Content-Type', 'image/png')
+      .send(PNG);
+    expect(unknown.status).toBe(404);
+    expect((await request(app).get('/api/public/crypto/BTC/logo')).status).toBe(404);
+
+    // Retrait : retour à la pastille, fichier plus servi
+    const removed = await request(app)
+      .delete('/api/admin/settings/crypto-offers/logos/USDT')
+      .set(admin);
+    expect(removed.status).toBe(200);
+    expect(
+      (removed.body as CryptoOffersSettingsDto).catalogue.every((o) => o.logoUrl === null),
+    ).toBe(true);
+    expect((await request(app).get(url)).status).toBe(404);
+    expect(await auditCount({ action: 'CRYPTO_LOGO_UPDATED' })).toBe(2);
+  });
+
   it('prix et courbe (CoinGecko) : cryptos proposées seulement, en cache', async () => {
     clearMarketRateCache();
     const grace = await holder();

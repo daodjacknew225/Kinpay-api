@@ -58,6 +58,22 @@ export async function offers(_req: Request, res: Response): Promise<void> {
   res.json(await service.offersSettings());
 }
 
+/** PUT /admin/settings/crypto-offers/logos/:asset — corps brut (PNG, JPEG, WebP ou SVG). */
+export async function uploadLogo(req: Request, res: Response): Promise<void> {
+  res.json(
+    await service.setCryptoLogo(
+      String(req.params['asset'] ?? ''),
+      req.get('content-type'),
+      req.body,
+      requestContext(req),
+    ),
+  );
+}
+
+export async function removeLogo(req: Request, res: Response): Promise<void> {
+  res.json(await service.removeCryptoLogo(String(req.params['asset'] ?? ''), requestContext(req)));
+}
+
 export async function updateOffers(req: Request, res: Response): Promise<void> {
   res.json(await service.updateOffers(parse(cryptoOffersSchema, req.body), requestContext(req)));
 }

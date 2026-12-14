@@ -846,6 +846,8 @@ export interface CryptoOfferDto {
   networkName: string;
   /** Aide au format d'adresse (« commence par T »). */
   addressHint: string;
+  /** Logo de la crypto choisi dans la console (commun à ses réseaux) ; null = pastille par défaut. */
+  logoUrl: string | null;
 }
 
 /** Crypto money ouverte ou non, et paires proposées. */

@@ -43,6 +43,7 @@ import type {
 import { AppError } from '../../lib/app-error';
 import * as fondeka from '../../lib/fondeka';
 import type { FondekaConfig, FondekaPayment } from '../../lib/fondeka';
+import { cryptoLogoStorageKey, cryptoLogoUrl, validateLogo } from '../../lib/currency-logo';
 import { logger } from '../../lib/logger';
 import {
   CRYPTO_RATE_PROVIDER,
@@ -51,6 +52,7 @@ import {
   cryptoUsdPrices,
 } from '../../lib/market-rates';
 import { prisma } from '../../lib/prisma';
+import { deleteFile, saveFile } from '../../lib/storage';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
 import { recordAudit } from '../audit/audit.service';
@@ -81,7 +83,7 @@ function config(): FondekaConfig {
   return cfg;
 }
 
-function offerDto(code: string): CryptoOfferDto {
+function offerDto(code: string, logos: ReadonlyMap<string, string>): CryptoOfferDto {
   const [asset = '', network = ''] = code.split(':');
   const n = CRYPTO_NETWORKS[network];
   return {
@@ -91,7 +93,104 @@ function offerDto(code: string): CryptoOfferDto {
     network,
     networkName: n?.name ?? network,
     addressHint: n?.hint ?? '',
+    logoUrl: cryptoLogoUrl(asset, logos.get(asset) ?? null),
   };
+}
+
+// ── Logos des cryptos (console) ────────────────────────────────
+// Un logo par crypto (commun à ses réseaux), gardé dans le stockage privé ; sa clé est un
+// paramètre « crypto.logo.USDT ». Sans logo, l'espace client affiche une pastille colorée.
+
+const LOGO_PREFIX = 'crypto.logo.';
+
+/** Clés des logos par crypto (une seule requête). */
+async function cryptoLogoKeys(): Promise<Map<string, string>> {
+  const rows = await prisma().siteSetting.findMany({
+    where: { key: { startsWith: LOGO_PREFIX } },
+  });
+  return new Map(
+    rows.flatMap((r) => (r.value ? [[r.key.slice(LOGO_PREFIX.length), r.value] as const] : [])),
+  );
+}
+
+function assetParam(asset: string): string {
+  const a = asset.trim().toUpperCase();
+  if (!(a in CRYPTO_ASSETS)) throw AppError.notFound();
+  return a;
+}
+
+/** Clé du logo d'une crypto (null sans logo), pour la route publique. */
+export async function cryptoLogoKey(asset: string): Promise<string | null> {
+  const a = asset.trim().toUpperCase();
+  if (!(a in CRYPTO_ASSETS)) return null;
+  const row = await prisma().siteSetting.findUnique({ where: { key: LOGO_PREFIX + a } });
+  return row?.value ?? null;
+}
+
+/** Remplace le logo d'une crypto ; l'ancien fichier est supprimé une fois la base à jour. */
+export async function setCryptoLogo(
+  asset: string,
+  contentType: string | undefined,
+  body: unknown,
+  ctx: RequestContext,
+): Promise<CryptoOffersSettingsDto> {
+  const a = assetParam(asset);
+  const type = validateLogo(contentType, body);
+  const before = await cryptoLogoKey(a);
+  const key = cryptoLogoStorageKey(a, type);
+  await saveFile(key, body as Buffer);
+  await prisma().$transaction(async (tx) => {
+    await tx.siteSetting.upsert({
+      where: { key: LOGO_PREFIX + a },
+      create: { key: LOGO_PREFIX + a, value: key, updatedById: ctx.adminId },
+      update: { value: key, updatedById: ctx.adminId },
+    });
+    await recordAudit(tx, ctx, {
+      action: 'CRYPTO_LOGO_UPDATED',
+      targetType: 'SETTINGS',
+      targetId: LOGO_PREFIX + a,
+      targetLabel: `Crypto money · ${CRYPTO_ASSETS[a]}`,
+      detail: before ? 'Logo remplacé' : 'Logo ajouté',
+      before: { logo: before },
+      after: { logo: key },
+    });
+  });
+  await removeLogoFile(before);
+  return offersSettings();
+}
+
+/** Retire le logo d'une crypto : retour à la pastille par défaut. */
+export async function removeCryptoLogo(
+  asset: string,
+  ctx: RequestContext,
+): Promise<CryptoOffersSettingsDto> {
+  const a = assetParam(asset);
+  const before = await cryptoLogoKey(a);
+  if (before) {
+    await prisma().$transaction(async (tx) => {
+      await tx.siteSetting.delete({ where: { key: LOGO_PREFIX + a } });
+      await recordAudit(tx, ctx, {
+        action: 'CRYPTO_LOGO_UPDATED',
+        targetType: 'SETTINGS',
+        targetId: LOGO_PREFIX + a,
+        targetLabel: `Crypto money · ${CRYPTO_ASSETS[a]}`,
+        detail: 'Logo retiré',
+        before: { logo: before },
+        after: { logo: null },
+      });
+    });
+    await removeLogoFile(before);
+  }
+  return offersSettings();
+}
+
+async function removeLogoFile(key: string | null): Promise<void> {
+  if (!key) return;
+  try {
+    await deleteFile(key);
+  } catch (err) {
+    logger.warn({ err, key }, 'Ancien logo de crypto non supprimé');
+  }
 }
 
 export async function cryptoOffers(): Promise<CryptoOfferCode[]> {
@@ -102,7 +201,11 @@ export async function cryptoOffers(): Promise<CryptoOfferCode[]> {
 }
 
 export async function offersSettings(): Promise<CryptoOffersSettingsDto> {
-  return { offers: await cryptoOffers(), catalogue: CRYPTO_OFFER_CATALOGUE.map(offerDto) };
+  const logos = await cryptoLogoKeys();
+  return {
+    offers: await cryptoOffers(),
+    catalogue: CRYPTO_OFFER_CATALOGUE.map((code) => offerDto(code, logos)),
+  };
 }
 
 export async function updateOffers(
@@ -133,10 +236,11 @@ export async function updateOffers(
 export async function cryptoAvailability(): Promise<CryptoAvailabilityDto> {
   const cfg = fondeka.fondekaConfig();
   const offers = cfg ? await cryptoOffers() : [];
+  const logos = offers.length ? await cryptoLogoKeys() : new Map<string, string>();
   return {
     enabled: offers.length > 0,
     currency: CRYPTO_CURRENCY,
-    offers: offers.map(offerDto),
+    offers: offers.map((code) => offerDto(code, logos)),
     testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
     sandbox: cfg?.sandbox ?? false,
   };
