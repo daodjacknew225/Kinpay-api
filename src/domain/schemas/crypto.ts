@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CRYPTO_CHART_RANGES,
   CRYPTO_NETWORKS,
   CRYPTO_OFFER_CATALOGUE,
   MOBILE_MONEY_DIRECTIONS,
@@ -44,6 +45,13 @@ export const cryptoQuoteQuerySchema = z.object({
   amount: ledgerAmountSchema,
 });
 export type CryptoQuoteQuery = z.infer<typeof cryptoQuoteQuerySchema>;
+
+/** Courbe de prix d'une crypto proposée (marché, en dollars). */
+export const cryptoChartQuerySchema = z.object({
+  asset: assetSchema,
+  range: z.enum(CRYPTO_CHART_RANGES).default('1D'),
+});
+export type CryptoChartQuery = z.infer<typeof cryptoChartQuerySchema>;
 
 /** Espace client : ajouter de l'argent en crypto (facture), portefeuille en dollars. */
 export const spaceCryptoDepositSchema = z.object({

@@ -874,6 +874,31 @@ export interface CryptoQuoteDto {
   payAmount: string;
 }
 
+/** Prix du marché d'une crypto, en dollars (CoinGecko). */
+export interface CryptoPriceDto {
+  asset: string;
+  price: string;
+  /** Variation sur 24 heures, en pourcentage (ex. « -1.25 ») ; null si inconnue. */
+  change24h: string | null;
+  updatedAt: string;
+}
+
+/** Prix des cryptos proposées aux clients (indicatifs : l'opération est en dollars). */
+export interface CryptoPricesDto {
+  currency: string;
+  prices: CryptoPriceDto[];
+  provider: string;
+  providerUrl: string;
+}
+
+/** Courbe de prix d'une crypto : points (horodatage en ms, prix en dollars), du plus ancien au plus récent. */
+export interface CryptoChartDto {
+  asset: string;
+  range: string;
+  currency: string;
+  points: { t: number; price: number }[];
+}
+
 /** Console : paires ouvertes et catalogue des paires possibles. */
 export interface CryptoOffersSettingsDto {
   offers: string[];

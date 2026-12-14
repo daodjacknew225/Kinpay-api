@@ -444,6 +444,10 @@ export const CRYPTO_OFFER_CATALOGUE = [
   'ETH:ERC20',
   'BNB:BEP20',
 ] as const;
+
+/** Périodes de la courbe de prix d'une crypto (D50) : 1 jour, 1 semaine, 1 mois, 1 an. */
+export const CRYPTO_CHART_RANGES = ['1D', '1W', '1M', '1Y'] as const;
+export type CryptoChartRange = (typeof CRYPTO_CHART_RANGES)[number];
 export type CryptoOfferCode = (typeof CRYPTO_OFFER_CATALOGUE)[number];
 /** Ouvertes par défaut (choix du porteur, 13/12/2026) : USDT sur Tron et BNB Smart Chain. */
 export const DEFAULT_CRYPTO_OFFERS: CryptoOfferCode[] = ['USDT:TRC20', 'USDT:BEP20'];

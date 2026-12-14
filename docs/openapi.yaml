@@ -2702,6 +2702,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /me/crypto/prices:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — prix indicatifs des cryptos proposées (D50)
+      description: >-
+        Prix du marché en dollars et variation sur 24 heures (CoinGecko, cache de 2 minutes), une
+        fois par crypto proposée. Indicatifs : les opérations se font en dollars.
+      responses:
+        '200':
+          description: Prix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoPrices'
+        '502':
+          description: Fournisseur de cours injoignable (MARKET_RATE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/crypto/chart:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — courbe de prix d'une crypto proposée (D50)
+      description: >-
+        Prix du marché en dollars sur la période (CoinGecko, cache de 10 minutes), 120 points au
+        plus, du plus ancien au plus récent.
+      parameters:
+        - name: asset
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['1D', '1W', '1M', '1Y']
+            default: '1D'
+      responses:
+        '200':
+          description: Courbe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoChart'
+        '400':
+          description: Crypto non proposée (CRYPTO_OFFER_UNAVAILABLE) ou période inconnue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Fournisseur de cours injoignable (MARKET_RATE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /me/crypto/deposits:
     post:
       tags:
@@ -6141,6 +6202,58 @@ components:
         payAmount:
           $ref: '#/components/schemas/Decimal'
           description: Dépôt — à payer en crypto (contre-valeur) ; envoi — reçu par l'adresse
+    CryptoPrice:
+      type: object
+      required: [asset, price, change24h, updatedAt]
+      properties:
+        asset:
+          type: string
+        price:
+          $ref: '#/components/schemas/Decimal'
+        change24h:
+          type: string
+          nullable: true
+          description: Variation sur 24 heures, en pourcentage (ex. « -1.25 »)
+        updatedAt:
+          type: string
+          format: date-time
+    CryptoPrices:
+      type: object
+      required: [currency, prices, provider, providerUrl]
+      properties:
+        currency:
+          type: string
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoPrice'
+        provider:
+          type: string
+        providerUrl:
+          type: string
+    CryptoChart:
+      type: object
+      required: [asset, range, currency, points]
+      properties:
+        asset:
+          type: string
+        range:
+          type: string
+          enum: ['1D', '1W', '1M', '1Y']
+        currency:
+          type: string
+        points:
+          type: array
+          items:
+            type: object
+            required: [t, price]
+            properties:
+              t:
+                type: number
+                description: Horodatage en millisecondes
+              price:
+                type: number
+                description: Prix en dollars
     CryptoDetails:
       type: object
       required: [asset, assetName, network, networkName, address, amount, expiresAt, invoiceUrl]

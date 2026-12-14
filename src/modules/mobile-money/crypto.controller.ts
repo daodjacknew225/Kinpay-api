@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import {
+  cryptoChartQuerySchema,
   cryptoOffersSchema,
   cryptoQuoteQuerySchema,
   spaceCryptoDepositSchema,
@@ -27,6 +28,14 @@ export async function availability(_req: Request, res: Response): Promise<void> 
 
 export async function quote(req: Request, res: Response): Promise<void> {
   res.json(await service.cryptoQuote(parse(cryptoQuoteQuerySchema, req.query)));
+}
+
+export async function prices(_req: Request, res: Response): Promise<void> {
+  res.json(await service.cryptoPrices());
+}
+
+export async function chart(req: Request, res: Response): Promise<void> {
+  res.json(await service.cryptoChart(parse(cryptoChartQuerySchema, req.query)));
 }
 
 export async function spaceDeposit(req: Request, res: Response): Promise<void> {

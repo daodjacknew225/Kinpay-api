@@ -1,6 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type {
   CryptoAvailabilityDto,
+  CryptoChartDto,
+  CryptoPricesDto,
   CryptoOffersSettingsDto,
   CryptoQuoteDto,
   LedgerCheckDto,
@@ -11,6 +13,7 @@ import request from 'supertest';
 import { resetEnvCache } from '../src/config/env';
 import { hashPassword } from '../src/lib/crypto';
 import { setFondekaFetch } from '../src/lib/fondeka';
+import { clearMarketRateCache } from '../src/lib/market-rates';
 import { disconnectPrisma } from '../src/lib/prisma';
 import { sweep } from '../src/modules/mobile-money/mobile-money.service';
 import { app, auditCount, db, loginAs, resetDb } from './helpers';
@@ -563,5 +566,68 @@ describe('Crypto money par Fondeka (D50)', () => {
       .set(admin)
       .send({ offers: ['DOGE:DOGE'] });
     expect(bad.status).toBe(400);
+  });
+
+  it('prix et courbe (CoinGecko) : cryptos proposées seulement, en cache', async () => {
+    clearMarketRateCache();
+    const grace = await holder();
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      const body = url.includes('/search?query=USDT')
+        ? { coins: [{ id: 'tether', name: 'Tether', symbol: 'usdt', market_cap_rank: 3 }] }
+        : url.includes('/simple/price')
+          ? { tether: { usd: 1.0004, usd_24h_change: -0.0123, last_updated_at: 1765706400 } }
+          : url.includes('/market_chart')
+            ? {
+                prices: Array.from({ length: 300 }, (_, i) => [
+                  1765600000000 + i * 300000,
+                  1 + i / 1e5,
+                ]),
+              }
+            : {};
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    try {
+      const res = await request(app).get('/api/me/crypto/prices').set(grace.auth);
+      expect(res.status).toBe(200);
+      expect(res.body as CryptoPricesDto).toEqual({
+        currency: 'USD',
+        provider: 'CoinGecko',
+        providerUrl: 'https://www.coingecko.com',
+        prices: [
+          { asset: 'USDT', price: '1.0004', change24h: '-0.01', updatedAt: expect.any(String) },
+        ],
+      });
+
+      const chart = await request(app)
+        .get('/api/me/crypto/chart?asset=usdt&range=1W')
+        .set(grace.auth);
+      expect(chart.status).toBe(200);
+      const dto = chart.body as CryptoChartDto;
+      expect(dto).toMatchObject({ asset: 'USDT', range: '1W', currency: 'USD' });
+      expect(dto.points).toHaveLength(120);
+      expect(dto.points.at(-1)).toEqual({ t: 1765600000000 + 299 * 300000, price: 1.00299 });
+      expect(String(fetchMock.mock.calls.at(-1)![0])).toBe(
+        'https://api.coingecko.com/api/v3/coins/tether/market_chart?vs_currency=usd&days=7',
+      );
+
+      // En cache : pas de nouvel appel
+      const calls = fetchMock.mock.calls.length;
+      await request(app).get('/api/me/crypto/prices').set(grace.auth);
+      await request(app).get('/api/me/crypto/chart?asset=USDT&range=1W').set(grace.auth);
+      expect(fetchMock.mock.calls.length).toBe(calls);
+
+      // Crypto non proposée, période inconnue
+      const btc = await request(app).get('/api/me/crypto/chart?asset=BTC').set(grace.auth);
+      expect(btc.status).toBe(400);
+      expect(btc.body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+      const bad = await request(app)
+        .get('/api/me/crypto/chart?asset=USDT&range=5Y')
+        .set(grace.auth);
+      expect(bad.status).toBe(400);
+      expect((await request(app).get('/api/me/crypto/prices')).status).toBe(401);
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });

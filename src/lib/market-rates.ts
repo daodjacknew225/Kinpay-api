@@ -186,9 +186,132 @@ export async function cryptoMarketRate(symbol: string, quote: string): Promise<M
   };
 }
 
+// ── Prix et courbes des cryptos pour l'espace client (D50) ─────
+// Indicatifs : l'opération se fait en dollars. Un cache commun limite les appels à CoinGecko
+// (accès public : quelques dizaines d'appels par minute).
+
+const CRYPTO_MARKET_TTL_MS = 2 * 60 * 1000;
+const CRYPTO_CHART_TTL_MS = 10 * 60 * 1000;
+const CHART_DAYS: Record<string, number> = { '1D': 1, '1W': 7, '1M': 30, '1Y': 365 };
+/** Points d'une courbe au plus (la courbe d'un an en compte 365 chez CoinGecko). */
+const CHART_MAX_POINTS = 120;
+
+interface MarketEntry {
+  usd: number;
+  change24h: number | null;
+  updatedAt: string;
+  fetchedAt: number;
+}
+type MarketResponse = Record<
+  string,
+  { usd?: number; usd_24h_change?: number | null; last_updated_at?: number }
+>;
+
+const marketPrices = new Map<string, MarketEntry>();
+const charts = new Map<string, { points: { t: number; price: number }[]; fetchedAt: number }>();
+
+/** Prix à 10 chiffres significatifs, sans zéros inutiles. */
+function priceString(value: number): string {
+  return String(Number(value.toPrecision(10)));
+}
+
+export interface CryptoUsdPrice {
+  asset: string;
+  price: string;
+  change24h: string | null;
+  updatedAt: string;
+}
+
+/** Prix en dollars et variation sur 24 h des symboles donnés ; un symbole introuvable est omis. */
+export async function cryptoUsdPrices(symbols: readonly string[]): Promise<CryptoUsdPrice[]> {
+  const resolved = await Promise.allSettled(symbols.map((symbol) => coinId(symbol)));
+  const ids = symbols.flatMap((asset, i) => {
+    const r = resolved[i]!;
+    return r.status === 'fulfilled' ? [{ asset, id: r.value.id }] : [];
+  });
+  if (symbols.length > 0 && ids.length === 0) throw new AppError(502, 'MARKET_RATE_UNAVAILABLE');
+  const now = Date.now();
+  const stale = ids.filter((x) => {
+    const hit = marketPrices.get(x.id);
+    return !hit || now - hit.fetchedAt >= CRYPTO_MARKET_TTL_MS;
+  });
+  if (stale.length > 0) {
+    const base = env().CRYPTO_RATE_API_URL.replace(/\/$/, '');
+    const list = [...new Set(stale.map((x) => x.id))].join(',');
+    const body = await getJson<MarketResponse>(
+      `${base}/simple/price?ids=${encodeURIComponent(list)}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`,
+      { ids: list },
+    );
+    for (const { id } of stale) {
+      const row = body[id];
+      if (typeof row?.usd !== 'number' || !Number.isFinite(row.usd) || row.usd <= 0) continue;
+      const change = row.usd_24h_change;
+      marketPrices.set(id, {
+        usd: row.usd,
+        change24h: typeof change === 'number' && Number.isFinite(change) ? change : null,
+        updatedAt: new Date((row.last_updated_at ?? now / 1000) * 1000).toISOString(),
+        fetchedAt: now,
+      });
+    }
+  }
+  return ids.flatMap(({ asset, id }) => {
+    const m = marketPrices.get(id);
+    if (!m) return [];
+    return [
+      {
+        asset,
+        price: priceString(m.usd),
+        change24h: m.change24h === null ? null : m.change24h.toFixed(2),
+        updatedAt: m.updatedAt,
+      },
+    ];
+  });
+}
+
+/** Garde au plus `max` points, régulièrement espacés, dont le dernier. */
+function downsample<T>(points: T[], max: number): T[] {
+  if (points.length <= max) return points;
+  const step = points.length / max;
+  const kept: T[] = [];
+  for (let i = 0; i < max - 1; i += 1) kept.push(points[Math.floor(i * step)]!);
+  kept.push(points[points.length - 1]!);
+  return kept;
+}
+
+/** Courbe de prix en dollars d'un symbole sur la période (1D, 1W, 1M, 1Y). */
+export async function cryptoUsdChart(
+  symbol: string,
+  range: string,
+): Promise<{ t: number; price: number }[]> {
+  const days = CHART_DAYS[range] ?? 1;
+  const coin = await coinId(symbol);
+  const key = `${coin.id}:${days}`;
+  const hit = charts.get(key);
+  if (hit && Date.now() - hit.fetchedAt < CRYPTO_CHART_TTL_MS) return hit.points;
+  const base = env().CRYPTO_RATE_API_URL.replace(/\/$/, '');
+  const body = await getJson<{ prices?: unknown }>(
+    `${base}/coins/${encodeURIComponent(coin.id)}/market_chart?vs_currency=usd&days=${days}`,
+    { id: coin.id, range },
+  );
+  const raw = Array.isArray(body.prices) ? (body.prices as unknown[]) : [];
+  const points = raw.flatMap((p) => {
+    if (!Array.isArray(p)) return [];
+    const [t, price] = p as unknown[];
+    return typeof t === 'number' && typeof price === 'number' && Number.isFinite(price) && price > 0
+      ? [{ t: Math.round(t), price: Number(price.toPrecision(10)) }]
+      : [];
+  });
+  if (points.length < 2) throw new AppError(502, 'MARKET_RATE_UNAVAILABLE');
+  const kept = downsample(points, CHART_MAX_POINTS);
+  charts.set(key, { points: kept, fetchedAt: Date.now() });
+  return kept;
+}
+
 /** Réservé aux tests. */
 export function clearMarketRateCache(): void {
   cache.clear();
   coinIds.clear();
   coinPrices.clear();
+  marketPrices.clear();
+  charts.clear();
 }

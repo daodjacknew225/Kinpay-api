@@ -30,6 +30,9 @@ import type {
   CryptoOfferDto,
   CryptoOffersInput,
   CryptoOffersSettingsDto,
+  CryptoChartDto,
+  CryptoChartQuery,
+  CryptoPricesDto,
   CryptoQuoteDto,
   CryptoQuoteQuery,
   MobileMoneyDirection,
@@ -41,6 +44,12 @@ import { AppError } from '../../lib/app-error';
 import * as fondeka from '../../lib/fondeka';
 import type { FondekaConfig, FondekaPayment } from '../../lib/fondeka';
 import { logger } from '../../lib/logger';
+import {
+  CRYPTO_RATE_PROVIDER,
+  CRYPTO_RATE_PROVIDER_URL,
+  cryptoUsdChart,
+  cryptoUsdPrices,
+} from '../../lib/market-rates';
 import { prisma } from '../../lib/prisma';
 import type { Tx } from '../../lib/prisma';
 import type { RequestContext } from '../../lib/request';
@@ -130,6 +139,36 @@ export async function cryptoAvailability(): Promise<CryptoAvailabilityDto> {
     offers: offers.map(offerDto),
     testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
     sandbox: cfg?.sandbox ?? false,
+  };
+}
+
+/** Cryptos proposées aux clients (une fois chacune, dans l'ordre du catalogue). */
+async function offeredAssets(): Promise<string[]> {
+  if (!fondeka.fondekaConfig()) return [];
+  return [...new Set((await cryptoOffers()).map((code) => code.split(':')[0]!))];
+}
+
+/** Prix indicatifs, en dollars, des cryptos proposées (D50). */
+export async function cryptoPrices(): Promise<CryptoPricesDto> {
+  const assets = await offeredAssets();
+  return {
+    currency: CRYPTO_CURRENCY,
+    prices: assets.length ? await cryptoUsdPrices(assets) : [],
+    provider: CRYPTO_RATE_PROVIDER,
+    providerUrl: CRYPTO_RATE_PROVIDER_URL,
+  };
+}
+
+/** Courbe de prix d'une crypto proposée (D50). */
+export async function cryptoChart(q: CryptoChartQuery): Promise<CryptoChartDto> {
+  if (!(await offeredAssets()).includes(q.asset)) {
+    throw AppError.badRequest('CRYPTO_OFFER_UNAVAILABLE');
+  }
+  return {
+    asset: q.asset,
+    range: q.range,
+    currency: CRYPTO_CURRENCY,
+    points: await cryptoUsdChart(q.asset, q.range),
   };
 }
 

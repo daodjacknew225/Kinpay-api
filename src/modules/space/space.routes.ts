@@ -57,6 +57,8 @@ export function spaceRoutes(): Router {
   // Espace client : crypto money par le partenaire Fondeka (D50) ; suivi par /mobile-money/operations
   router.get('/crypto/availability', ...client, crypto.availability);
   router.get('/crypto/quote', ...client, crypto.quote);
+  router.get('/crypto/prices', ...client, crypto.prices);
+  router.get('/crypto/chart', ...client, crypto.chart);
   router.post('/crypto/deposits', limit.session, ...client, crypto.spaceDeposit);
   router.post('/crypto/withdrawals', limit.credentials, ...client, crypto.spaceWithdrawal);
 
