@@ -438,17 +438,16 @@ export const CRYPTO_ASSETS: Record<string, string> = {
   BNB: 'BNB (BNB)',
 };
 
-/** Paires crypto / réseau que la console peut ouvrir : portefeuilles du compte Fondeka (13/12/2026). */
+/**
+ * Paires crypto / réseau que la console peut ouvrir : celles que Fondeka encaisse sur le compte
+ * (réponse de Fondeka du 15/12/2026, choix du porteur). BTC, ETH, BNB et le réseau BEP20 sont
+ * retirés ; leurs noms restent ci-dessus pour l'historique des opérations.
+ */
 export const CRYPTO_OFFER_CATALOGUE = [
   'USDT:TRC20',
-  'USDT:BEP20',
   'USDT:ERC20',
   'USDC:TRC20',
-  'USDC:BEP20',
   'USDC:ERC20',
-  'BTC:BTC',
-  'ETH:ERC20',
-  'BNB:BEP20',
 ] as const;
 
 /** Périodes de la courbe de prix d'une crypto (D50) : 1 jour, 1 semaine, 1 mois, 1 an. */
@@ -456,8 +455,8 @@ export const CRYPTO_CHART_RANGES = ['1D', '1W', '1M', '1Y'] as const;
 export type CryptoChartRange = (typeof CRYPTO_CHART_RANGES)[number];
 export type CryptoOfferCode = (typeof CRYPTO_OFFER_CATALOGUE)[number];
 /**
- * Ouvertes par défaut à la réception : USDT sur Tron et Ethereum (test Fondeka du 14/12/2026 : les
- * factures BEP20 y sont désactivées). L'envoi est fermé par défaut sur toutes les paires.
+ * Ouvertes par défaut à la réception : USDT sur Tron et Ethereum. L'envoi est fermé par défaut :
+ * Fondeka n'envoie pas de crypto par l'API (réponse du 15/12/2026), « Envoyer » reste grisé.
  */
 export const DEFAULT_CRYPTO_OFFERS: CryptoOfferCode[] = ['USDT:TRC20', 'USDT:ERC20'];
 

@@ -6236,18 +6236,7 @@ components:
           $ref: '#/components/schemas/IdempotencyKey'
     CryptoOfferCode:
       type: string
-      enum:
-        [
-          'USDT:TRC20',
-          'USDT:BEP20',
-          'USDT:ERC20',
-          'USDC:TRC20',
-          'USDC:BEP20',
-          'USDC:ERC20',
-          'BTC:BTC',
-          'ETH:ERC20',
-          'BNB:BEP20',
-        ]
+      enum: ['USDT:TRC20', 'USDT:ERC20', 'USDC:TRC20', 'USDC:ERC20']
     CryptoOffer:
       type: object
       required:

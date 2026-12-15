@@ -136,8 +136,8 @@ beforeEach(async () => {
   fdk.down = false;
   setFondekaFetch(fakeFetch);
   configure();
-  // Paires des scénarios : USDT sur Tron et BNB Smart Chain, à la réception comme à l'envoi
-  await openPairs(['USDT:TRC20', 'USDT:BEP20'], ['USDT:TRC20', 'USDT:BEP20']);
+  // Paires des scénarios : USDT sur Tron et Ethereum, à la réception comme à l'envoi
+  await openPairs(['USDT:TRC20', 'USDT:ERC20'], ['USDT:TRC20', 'USDT:ERC20']);
 });
 
 async function openPairs(deposit: string[] | null, withdrawal: string[] | null) {
@@ -289,15 +289,26 @@ describe('Crypto money par Fondeka (D50)', () => {
       'L’envoi de cette crypto n’est pas encore ouvert. Réessayez plus tard.',
     );
 
+    // Paires retirées du catalogue (BEP20, BTC : 15/12/2026) encore enregistrées : ignorées
+    await openPairs(['USDT:BEP20', 'USDC:ERC20', 'BTC:BTC'], []);
+    const trimmed = (await request(app).get('/api/me/crypto/availability').set(grace.auth))
+      .body as CryptoAvailabilityDto;
+    expect(trimmed.offers.map((o) => o.code)).toEqual(['USDC:ERC20']);
+    const quoteBep = await request(app)
+      .get('/api/me/crypto/quote')
+      .query({ direction: 'DEPOSIT', asset: 'USDT', network: 'BEP20', amount: '10' })
+      .set(grace.auth);
+    expect(quoteBep.body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
+
     // Envoi ouvert sur une paire fermée à la réception : proposée, mais pas pour « Recevoir »
-    await openPairs(['USDT:TRC20'], ['USDT:BEP20']);
+    await openPairs(['USDT:TRC20'], ['USDT:ERC20']);
     const both = (await request(app).get('/api/me/crypto/availability').set(grace.auth))
       .body as CryptoAvailabilityDto;
     expect(both.offers.map((o) => [o.code, o.deposit, o.withdrawal])).toEqual([
       ['USDT:TRC20', true, false],
-      ['USDT:BEP20', false, true],
+      ['USDT:ERC20', false, true],
     ]);
-    expect((await deposit(grace.auth, { network: 'BEP20' })).body.error.code).toBe(
+    expect((await deposit(grace.auth, { network: 'ERC20' })).body.error.code).toBe(
       'CRYPTO_OFFER_UNAVAILABLE',
     );
 
@@ -361,7 +372,7 @@ describe('Crypto money par Fondeka (D50)', () => {
     });
     const out = await request(app)
       .get('/api/me/crypto/quote')
-      .query({ direction: 'WITHDRAWAL', asset: 'USDT', network: 'BEP20', amount: '10' })
+      .query({ direction: 'WITHDRAWAL', asset: 'USDT', network: 'ERC20', amount: '10' })
       .set(grace.auth);
     expect(out.body).toMatchObject({
       providerFee: '0.5',
@@ -556,14 +567,14 @@ describe('Crypto money par Fondeka (D50)', () => {
     await creditUsd(admin, grace.account.id, '50');
     await setFee('CRYPTO_WITHDRAWAL', '1');
 
-    const badAddress = await send(grace.auth, { network: 'BEP20', address: TRON });
+    const badAddress = await send(grace.auth, { network: 'ERC20', address: TRON });
     expect(badAddress.status).toBe(400);
     expect((await send(grace.auth, { pin: '000000' })).body.error.code).toBe(
       'TRANSFER_PIN_INVALID',
     );
     expect(fdk.payments.size).toBe(0);
 
-    const res = await send(grace.auth, { network: 'BEP20', address: BSC });
+    const res = await send(grace.auth, { network: 'ERC20', address: BSC });
     expect(res.status).toBe(201);
     const op = res.body as MobileMoneyOperationDto;
     expect(op).toMatchObject({
@@ -572,11 +583,11 @@ describe('Crypto money par Fondeka (D50)', () => {
       fee: '0.6',
       accountAmount: '10.6',
     });
-    expect(op.crypto).toMatchObject({ asset: 'USDT', network: 'BEP20', address: BSC });
+    expect(op.crypto).toMatchObject({ asset: 'USDT', network: 'ERC20', address: BSC });
     expect(fdk.payments.get('FDK-1')!.body).toMatchObject({
       amount: 10,
       accountRef: BSC,
-      networkName: 'BEP20',
+      networkName: 'ERC20',
       maxGrossAmount: 10.5,
       orderReference: op.id,
     });
@@ -655,18 +666,18 @@ describe('Crypto money par Fondeka (D50)', () => {
     const { auth: admin } = await loginAs('Super Admin');
     const grace = await holder();
     const before = await request(app).get('/api/admin/settings/crypto-offers').set(admin);
-    expect((before.body as CryptoOffersSettingsDto).offers).toEqual(['USDT:TRC20', 'USDT:BEP20']);
+    expect((before.body as CryptoOffersSettingsDto).offers).toEqual(['USDT:TRC20', 'USDT:ERC20']);
     expect((before.body as CryptoOffersSettingsDto).catalogue.length).toBeGreaterThan(2);
 
     const res = await request(app)
       .put('/api/admin/settings/crypto-offers')
       .set(admin)
-      .send({ offers: ['USDT:BEP20'] });
+      .send({ offers: ['USDT:ERC20'] });
     expect(res.status).toBe(200);
     // Sans withdrawalOffers : l'envoi garde ses paires
     expect(res.body as CryptoOffersSettingsDto).toMatchObject({
-      offers: ['USDT:BEP20'],
-      withdrawalOffers: ['USDT:TRC20', 'USDT:BEP20'],
+      offers: ['USDT:ERC20'],
+      withdrawalOffers: ['USDT:TRC20', 'USDT:ERC20'],
     });
     expect(await auditCount({ action: 'CRYPTO_OFFERS_UPDATED' })).toBe(1);
     expect((await deposit(grace.auth)).body.error.code).toBe('CRYPTO_OFFER_UNAVAILABLE');
@@ -675,21 +686,21 @@ describe('Crypto money par Fondeka (D50)', () => {
     const closed = await request(app)
       .put('/api/admin/settings/crypto-offers')
       .set(admin)
-      .send({ offers: ['USDT:BEP20'], withdrawalOffers: [] });
+      .send({ offers: ['USDT:ERC20'], withdrawalOffers: [] });
     const dto = closed.body as CryptoOffersSettingsDto;
     expect(dto.withdrawalOffers).toEqual([]);
-    expect(dto.catalogue.find((o) => o.code === 'USDT:BEP20')).toMatchObject({
+    expect(dto.catalogue.find((o) => o.code === 'USDT:ERC20')).toMatchObject({
       deposit: true,
       withdrawal: false,
     });
-    expect((await send(grace.auth, { network: 'BEP20', address: BSC })).body.error.code).toBe(
+    expect((await send(grace.auth, { network: 'ERC20', address: BSC })).body.error.code).toBe(
       'CRYPTO_WITHDRAWAL_UNAVAILABLE',
     );
     const log = await db.auditLog.findFirst({
       where: { action: 'CRYPTO_OFFERS_UPDATED' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(log?.detail).toBe('Recevoir : USDT:BEP20 · Envoyer : aucune');
+    expect(log?.detail).toBe('Recevoir : USDT:ERC20 · Envoyer : aucune');
 
     await request(app)
       .put('/api/admin/settings/crypto-offers')
@@ -722,11 +733,11 @@ describe('Crypto money par Fondeka (D50)', () => {
     expect(up.status).toBe(200);
     const settings = up.body as CryptoOffersSettingsDto;
     const usdt = settings.catalogue.filter((o) => o.asset === 'USDT');
-    expect(usdt).toHaveLength(3);
+    expect(usdt).toHaveLength(2);
     const url = usdt[0]!.logoUrl!;
     expect(url).toMatch(/^\/api\/public\/crypto\/USDT\/logo\?v=[0-9a-f]{12}$/);
     expect(usdt.every((o) => o.logoUrl === url)).toBe(true);
-    expect(settings.catalogue.find((o) => o.asset === 'BTC')!.logoUrl).toBeNull();
+    expect(settings.catalogue.find((o) => o.asset === 'USDC')!.logoUrl).toBeNull();
     expect(await auditCount({ action: 'CRYPTO_LOGO_UPDATED' })).toBe(1);
 
     // Espace client et lecture publique, sans jeton
