@@ -461,9 +461,6 @@ describe('Mobile money par SasPay (D45)', () => {
     expect((await deposit(grace.auth, phone, { currency: 'USD' })).body.error.code).toBe(
       'MOBILE_MONEY_RATE_MISSING',
     );
-    expect((await deposit(grace.auth, phone, { operator: 'AFRICELL_MONEY' })).body.error.code).toBe(
-      'MOBILE_MONEY_OPERATOR_UNSUPPORTED',
-    );
     expect((await withdraw(grace.auth, phone)).body.error.code).toBe('INSUFFICIENT_FUNDS');
 
     const idempotencyKey = key();
@@ -716,7 +713,8 @@ describe('Mobile money par SasPay (D45)', () => {
       ).status,
     ).toBe(204);
     // Les 7 pays du franc CFA ouest-africain s'ouvrent ensemble
-    expect(await available()).toEqual(['CD', 'BJ', 'BF', 'CI', 'ML', 'NE', 'SN', 'TG']);
+    // (et la RD Congo en dollars, dès le cours du dollar)
+    expect(await available()).toEqual(['CD', 'XC', 'BJ', 'BF', 'CI', 'ML', 'NE', 'SN', 'TG']);
 
     // Frais de dépôt en Côte d'Ivoire : 2 %, en XOF
     const fees = await request(app)
@@ -843,6 +841,90 @@ describe('Mobile money par SasPay (D45)', () => {
         .code,
     ).toBe('MOBILE_MONEY_COUNTRY_UNAVAILABLE');
     expect(await available()).not.toContain('CI');
+  });
+
+  it('Africell RDC (15/12/2026) : Afrimoney, réseau afrimoney_cd chez le partenaire', async () => {
+    const grace = await holder();
+    const res = await deposit(grace.auth, '+243901234567', { operator: 'AFRICELL_MONEY' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ operator: 'AFRICELL_MONEY', networkName: 'Afrimoney' });
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({
+      country: 'CD',
+      currency: 'CDF',
+      network: 'afrimoney_cd',
+    });
+  });
+
+  it('RD Congo en dollars (15/12/2026) : pays XC du partenaire, sans conversion, désactivable', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    const available = async () =>
+      (
+        (await request(app).get('/api/me/mobile-money/availability').set(grace.auth)).body as {
+          countries: { code: string; currency: string; networks: { code: string }[] }[];
+        }
+      ).countries;
+    await request(app)
+      .post('/api/admin/settings/exchange-rates')
+      .set(admin)
+      .send({ base: 'USD', buy: '2800', sell: '2900' });
+    const list = await available();
+    // Juste après la RD Congo en francs
+    expect(list.map((c) => c.code).slice(0, 2)).toEqual(['CD', 'XC']);
+    expect(list[1]).toMatchObject({ currency: 'USD' });
+    expect(list[1]!.networks.map((n) => n.code)).toEqual([
+      'vodacom_cd_usd',
+      'orange_cd_usd',
+      'airtel_cd_usd',
+    ]);
+
+    const res = await request(app).post('/api/me/mobile-money/deposits').set(grace.auth).send({
+      country: 'XC',
+      currency: 'USD',
+      amount: '10',
+      network: 'vodacom_cd_usd',
+      phone: '+243812345678',
+      idempotencyKey: key(),
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      country: 'XC',
+      currency: 'USD',
+      amount: '10',
+      fee: '0',
+      networkName: 'M-Pesa (Vodacom)',
+    });
+    // Dollars envoyés tels quels au partenaire, pays XC
+    expect(partner.ops.get('sp_1')!.body).toMatchObject({
+      amount: '10',
+      currency: 'USD',
+      country: 'XC',
+      network: 'vodacom_cd_usd',
+    });
+    partner.ops.get('sp_1')!.status = 'SUCCESS';
+    await webhook({ event: 'transaction.success', data: { id: 'sp_1' } });
+    const usd = await db.wallet.findUniqueOrThrow({
+      where: { accountId_currency: { accountId: grace.account.id, currency: 'USD' } },
+    });
+    expect(usd.balance.toFixed()).toBe('10');
+    await ledgerBalanced(admin);
+
+    // Désactivé dans la console : masqué et refusé
+    const off = await request(app)
+      .patch('/api/admin/settings/partner-countries/XC')
+      .set(admin)
+      .send({ isActive: false });
+    expect(off.status).toBe(204);
+    expect((await available()).map((c) => c.code)).not.toContain('XC');
+    const closed = await request(app).post('/api/me/mobile-money/deposits').set(grace.auth).send({
+      country: 'XC',
+      currency: 'USD',
+      amount: '10',
+      network: 'vodacom_cd_usd',
+      phone: '+243812345678',
+      idempotencyKey: key(),
+    });
+    expect(closed.status).toBe(409);
   });
 
   it('réseaux ouverts chez le partenaire (D47) : réseau fermé refusé, code de paiement exigé', async () => {

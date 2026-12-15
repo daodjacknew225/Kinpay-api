@@ -21,6 +21,8 @@ import {
   FOREIGN_AMOUNT_DECIMALS,
   HOME_COUNTRY,
   HOME_NETWORK_OPERATORS,
+  MOBILE_MONEY_OPERATOR_LABELS,
+  comparePartnerCountries,
   HOSTED_CURRENCY,
   HOSTED_METHODS,
   PARTNER_COUNTRIES,
@@ -75,6 +77,7 @@ const NETWORKS: Record<PartnerOperator, string> = {
   MPESA: 'vodacom_cd',
   ORANGE_MONEY: 'orange_cd',
   AIRTEL_MONEY: 'airtel_cd',
+  AFRICELL_MONEY: 'afrimoney_cd',
 };
 
 const FEE_OPERATION = {
@@ -141,7 +144,7 @@ export async function availability(): Promise<MobileMoneyAvailabilityDto> {
   const ratedCodes = new Set(rated.map((r) => r.base));
   const open = PARTNER_COUNTRIES.filter(
     (c) => c.code !== HOME_COUNTRY && activeCodes.has(c.code) && ratedCodes.has(c.currency),
-  ).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  ).sort(comparePartnerCountries);
   const home = PARTNER_COUNTRIES.find((c) => c.code === HOME_COUNTRY)!;
   return {
     enabled: !!cfg,
@@ -908,11 +911,7 @@ export async function requestWithdrawal(
 }
 
 function operatorLabel(operator: PartnerOperator | string): string {
-  return (
-    { MPESA: 'M-Pesa', ORANGE_MONEY: 'Orange Money', AIRTEL_MONEY: 'Airtel Money' }[
-      operator as PartnerOperator
-    ] ?? operator
-  );
+  return MOBILE_MONEY_OPERATOR_LABELS[operator as PartnerOperator] ?? operator;
 }
 
 /** Adresse e-mail demandée par le partenaire : celle du titulaire, sinon l'expéditeur de KinPay. */

@@ -6072,7 +6072,7 @@ components:
       enum: [PENDING, SUCCESS, FAILED]
     PartnerOperator:
       type: string
-      enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY]
+      enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
     PartnerNetwork:
       type: object
       required: [code, name]

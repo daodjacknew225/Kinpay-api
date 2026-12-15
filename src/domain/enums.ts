@@ -373,11 +373,16 @@ export const MOBILE_MONEY_OPERATOR_LABELS: Record<MobileMoneyOperator, string> =
   AFRICELL_MONEY: 'Afrimoney',
 };
 
-/** Opérateurs pris en charge par le partenaire de paiement SasPay en RDC (D45). */
-export const PARTNER_OPERATORS = ['MPESA', 'ORANGE_MONEY', 'AIRTEL_MONEY'] as const;
+/** Opérateurs pris en charge par le partenaire de paiement SasPay en RDC (D45 ; Africell : 15/12/2026). */
+export const PARTNER_OPERATORS = [
+  'MPESA',
+  'ORANGE_MONEY',
+  'AIRTEL_MONEY',
+  'AFRICELL_MONEY',
+] as const;
 export type PartnerOperator = (typeof PARTNER_OPERATORS)[number];
 
-/** Devise des opérations mobile money par le partenaire : SasPay ne propose que le CDF en RDC. */
+/** Devise du mobile money en RD Congo (pays CD) ; en dollars : pays HOME_USD_COUNTRY (XC). */
 export const PARTNER_CURRENCY = 'CDF';
 
 /**
@@ -486,6 +491,11 @@ export interface PartnerCountry {
 
 /** Pays d'origine de KinPay : mobile money en CDF, frais de la grille « Mobile money » (D45). */
 export const HOME_COUNTRY = 'CD';
+/**
+ * Mobile money en dollars en RD Congo (15/12/2026) : « pays » XC de SasPay (« RDC (USD) »), traité
+ * comme un pays du catalogue (activation, cours et grille de frais en USD dans la console).
+ */
+export const HOME_USD_COUNTRY = 'XC';
 
 /**
  * Pays et réseaux mobile money du partenaire (catalogue SasPay, docs.saspay.me, 11/12/2026), hors
@@ -502,6 +512,18 @@ export const PARTNER_COUNTRIES: readonly PartnerCountry[] = [
       { code: 'vodacom_cd', name: 'M-Pesa (Vodacom)' },
       { code: 'orange_cd', name: 'Orange Money' },
       { code: 'airtel_cd', name: 'Airtel Money' },
+      { code: 'afrimoney_cd', name: 'Afrimoney (Africell)' },
+    ],
+  },
+  {
+    code: HOME_USD_COUNTRY,
+    name: 'RD Congo (dollars)',
+    currency: 'USD',
+    dialCode: '+243',
+    networks: [
+      { code: 'vodacom_cd_usd', name: 'M-Pesa (Vodacom)' },
+      { code: 'orange_cd_usd', name: 'Orange Money' },
+      { code: 'airtel_cd_usd', name: 'Airtel Money' },
     ],
   },
   {
@@ -678,6 +700,15 @@ export const PARTNER_COUNTRIES: readonly PartnerCountry[] = [
 ];
 export const PARTNER_COUNTRY_CODES = PARTNER_COUNTRIES.map((c) => c.code);
 
+/** Ordre d'affichage des pays : RD Congo, RD Congo en dollars, puis les autres par nom. */
+export function comparePartnerCountries(
+  a: Pick<PartnerCountry, 'code' | 'name'>,
+  b: Pick<PartnerCountry, 'code' | 'name'>,
+): number {
+  const rank = (c: string) => (c === HOME_COUNTRY ? 0 : c === HOME_USD_COUNTRY ? 1 : 2);
+  return rank(a.code) - rank(b.code) || a.name.localeCompare(b.name, 'fr');
+}
+
 /** Pays du partenaire par code ISO (undefined s'il n'est pas couvert). */
 export function partnerCountry(code: string): PartnerCountry | undefined {
   return PARTNER_COUNTRIES.find((c) => c.code === code);
@@ -688,6 +719,7 @@ export const HOME_NETWORK_OPERATORS: Record<string, PartnerOperator> = {
   vodacom_cd: 'MPESA',
   orange_cd: 'ORANGE_MONEY',
   airtel_cd: 'AIRTEL_MONEY',
+  afrimoney_cd: 'AFRICELL_MONEY',
 };
 
 /**

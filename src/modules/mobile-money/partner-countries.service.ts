@@ -7,6 +7,7 @@ import type { ExchangeRate, PartnerCountryFee, PartnerCountryFeeTier } from '@pr
 import {
   FOREIGN_AMOUNT_DECIMALS,
   HOME_COUNTRY,
+  comparePartnerCountries,
   MOBILE_MONEY_DIRECTION_LABELS,
   PARTNER_COUNTRIES,
   PARTNER_CURRENCY,
@@ -87,12 +88,7 @@ export async function listCountries(): Promise<PartnerCountryDto[]> {
         }
       : null;
   };
-  const sorted = [
-    ...PARTNER_COUNTRIES.filter((c) => c.code === HOME_COUNTRY),
-    ...PARTNER_COUNTRIES.filter((c) => c.code !== HOME_COUNTRY).sort((a, b) =>
-      a.name.localeCompare(b.name, 'fr'),
-    ),
-  ];
+  const sorted = [...PARTNER_COUNTRIES].sort(comparePartnerCountries);
   return sorted.map((c) => {
     const home = c.code === HOME_COUNTRY;
     const r = home ? undefined : latestRate.get(c.currency);
