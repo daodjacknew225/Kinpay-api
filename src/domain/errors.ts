@@ -129,6 +129,22 @@ export const ERROR_MESSAGES = {
     'Conversion impossible pour le moment : le taux de change n’est pas disponible.',
   MOBILE_MONEY_AMOUNT_TOO_SMALL: 'Montant trop faible une fois converti : augmentez le montant.',
   PARTNER_COUNTRY_UNKNOWN: 'Pays inconnu ou non couvert par le partenaire de paiement.',
+  VIRTUAL_CARD_UNAVAILABLE:
+    'Les cartes virtuelles sont momentanément indisponibles. Réessayez dans quelques minutes.',
+  VIRTUAL_CARD_KYC_REQUIRED:
+    'La carte virtuelle demande un compte vérifié (niveau 2) : complétez d’abord votre vérification d’identité.',
+  VIRTUAL_CARD_LIMIT: 'Vous avez déjà une carte virtuelle : une seule carte à la fois.',
+  VIRTUAL_CARD_AMOUNT_TOO_LOW: 'Montant inférieur au minimum demandé pour la carte.',
+  VIRTUAL_CARD_NOT_ACTIVE: 'Cette opération n’est possible que sur une carte active.',
+  VIRTUAL_CARD_NOT_FROZEN: 'Cette carte n’est pas gelée.',
+  VIRTUAL_CARD_BALANCE_TOO_LOW: 'Le solde de la carte est insuffisant pour ce retrait.',
+  VIRTUAL_CARD_HOLDER_REJECTED:
+    'Votre identité a été refusée par l’émetteur des cartes. Vérifiez vos informations ou contactez le support.',
+  VIRTUAL_CARD_ID_DOCUMENT_MISSING:
+    'Pièce d’identité introuvable : refaites votre vérification d’identité avant d’activer la carte.',
+  VIRTUAL_CARD_OPERATION_NOT_PENDING: 'Cette opération n’est plus en attente.',
+  VIRTUAL_CARD_OWNER_MISMATCH:
+    'Cette carte n’appartient pas à ce titulaire chez l’émetteur : vérifiez l’identifiant de la carte.',
   TRANSACTION_ALREADY_REVERSED: 'Cette transaction a déjà été contre-passée.',
   TRANSACTION_NOT_REVERSIBLE: 'Une contre-passation ne peut pas être elle-même contre-passée.',
   IDEMPOTENCY_CONFLICT:

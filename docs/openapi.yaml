@@ -858,6 +858,39 @@ paths:
                 $ref: '#/components/schemas/CryptoOffersSettings'
         '400':
           $ref: '#/components/responses/ValidationError'
+  /admin/settings/virtual-cards:
+    get:
+      tags:
+        - Paramètres
+      summary: Cartes virtuelles (D51) — réglages, état de l'émetteur et soldes
+      x-permission: MODULES:VIEW
+      responses:
+        '200':
+          description: Réglages et état
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardSettings'
+    put:
+      tags:
+        - Paramètres
+      summary: Ouvre ou ferme les cartes virtuelles, une ou plusieurs cartes, minimums (D51)
+      x-permission: MODULES:EDIT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardSettingsInput'
+      responses:
+        '200':
+          description: Enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardSettings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /admin/settings/partner-countries:
     get:
       tags:
@@ -1950,6 +1983,217 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-cards:
+    get:
+      tags:
+        - Transactions
+      summary: Cartes virtuelles des clients (D51)
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/VirtualCardStatus'
+        - name: accountId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: pending
+          in: query
+          description: Seulement les cartes ayant une opération en attente
+          schema:
+            type: boolean
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Cartes, les plus récentes d'abord
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCardList'
+  /admin/transactions/virtual-cards/{id}:
+    get:
+      tags:
+        - Transactions
+      summary: Carte virtuelle et ses opérations (D51)
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Carte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVirtualCard'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-cards/{id}/movements:
+    get:
+      tags:
+        - Transactions
+      summary: Mouvements de la carte chez l'émetteur (D51)
+      x-permission: TRANSACTIONS:VIEW
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Mouvements
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CardTransaction'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-cards/{id}/freeze:
+    post:
+      tags:
+        - Transactions
+      summary: Gèle une carte, avec motif (D51)
+      x-permission: TRANSACTIONS:EDIT
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCardActionInput'
+      responses:
+        '200':
+          description: Carte gelée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVirtualCard'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-cards/{id}/unfreeze:
+    post:
+      tags:
+        - Transactions
+      summary: Dégèle une carte, avec motif (D51)
+      x-permission: TRANSACTIONS:EDIT
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCardActionInput'
+      responses:
+        '200':
+          description: Carte active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVirtualCard'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-cards/{id}/terminate:
+    post:
+      tags:
+        - Transactions
+      summary: Résilie une carte, avec motif ; solde reversé au portefeuille en dollars (D51)
+      x-permission: TRANSACTIONS:APPROVE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCardActionInput'
+      responses:
+        '200':
+          description: Carte résiliée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVirtualCard'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/transactions/virtual-card-operations/{id}/resolve:
+    post:
+      tags:
+        - Transactions
+      summary: Régularise une opération de carte restée sans réponse de l'émetteur (D51)
+      description: >-
+        Après contrôle chez ZiiroPay. Réussie : chargement acquis, ou retrait crédité ; création
+        réussie : identifiant de la carte (card_id) exigé et vérifié (même titulaire). Échouée :
+        chargement remboursé.
+      x-permission: TRANSACTIONS:APPROVE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveCardOperationInput'
+      responses:
+        '200':
+          description: Carte après régularisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVirtualCard'
+        '409':
+          description: >-
+            Opération plus en attente (VIRTUAL_CARD_OPERATION_NOT_PENDING), carte d'un autre
+            titulaire (VIRTUAL_CARD_OWNER_MISMATCH)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /webhooks/fondeka:
     post:
       tags:
@@ -2921,6 +3165,308 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /me/cards:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — cartes virtuelles, titulaire et réglages du service (D51)
+      description: >-
+        Soldes relus chez l'émetteur ZiiroPay (au plus toutes les 30 s par carte) ; une
+        vérification d'identité en attente est relue au passage.
+      responses:
+        '200':
+          description: Cartes et disponibilité
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceCards'
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — activer une carte virtuelle, confirmé par le PIN (D51)
+      description: >-
+        KYC niveau 2 exigé. Le premier chargement (dollars) et les frais « Activation de carte
+        virtuelle » sont réservés tout de suite sur le portefeuille choisi (USD, ou CDF au cours de
+        vente KinPay du dollar). L'émetteur vérifie l'identité, puis crée la carte ; refus →
+        remboursement automatique. Une carte à la fois, sauf option de la console.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceCardRequestInput'
+      responses:
+        '201':
+          description: Carte demandée (ACTIVE, PENDING pendant la vérification, ou FAILED — argent rendu)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCard'
+        '400':
+          description: Montant sous le minimum (VIRTUAL_CARD_AMOUNT_TOO_LOW), PIN erroné
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            KYC insuffisant (VIRTUAL_CARD_KYC_REQUIRED), déjà une carte (VIRTUAL_CARD_LIMIT), pièce
+            introuvable (VIRTUAL_CARD_ID_DOCUMENT_MISSING), solde insuffisant, plafonds KYC
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service fermé ou émetteur non configuré (VIRTUAL_CARD_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /me/cards/quote:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — montants d'une opération de carte avant confirmation (D51)
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/VirtualCardOperationKind'
+        - name: amount
+          in: query
+          required: true
+          description: Montant de la carte, en dollars
+          schema:
+            $ref: '#/components/schemas/Decimal'
+        - name: currency
+          in: query
+          required: false
+          description: Portefeuille débité ou crédité
+          schema:
+            type: string
+            enum: [USD, CDF]
+            default: USD
+      responses:
+        '200':
+          description: Contre-valeur, frais et montant du compte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardQuote'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/operations/{id}:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — état d'une opération de carte (D51)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Opération
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCardOperation'
+        '404':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/fund:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — recharger une carte active, confirmé par le PIN (D51)
+      description: >-
+        Réservé tout de suite (contre-valeur + frais « Recharge de carte virtuelle »), puis chargé
+        chez l'émetteur ; refus → remboursement. Sans réponse de l'émetteur, l'opération reste en
+        attente et se régularise depuis la console.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceCardMoveInput'
+      responses:
+        '201':
+          description: Recharge enregistrée (SUCCESS, PENDING ou FAILED — argent rendu)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCardOperation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Carte non active (VIRTUAL_CARD_NOT_ACTIVE), solde insuffisant, plafonds KYC
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/unload:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — retirer de l'argent de la carte vers un portefeuille (D51)
+      description: >-
+        Portefeuille au choix (USD, ou CDF au cours d'achat KinPay du dollar), crédité à la
+        confirmation de l'émetteur. PIN exigé.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceCardMoveInput'
+      responses:
+        '201':
+          description: Retrait enregistré (SUCCESS, PENDING ou FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCardOperation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Carte non active, solde de la carte insuffisant (VIRTUAL_CARD_BALANCE_TOO_LOW)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/freeze:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — geler sa carte (D51)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Carte gelée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCard'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/unfreeze:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — dégeler sa carte, confirmé par le PIN (D51)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardPinInput'
+      responses:
+        '200':
+          description: Carte active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualCard'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/reveal:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — numéro complet, CVV et expiration, confirmé par le PIN (D51)
+      description: >-
+        Lus chez l'émetteur au moment de la demande, jamais enregistrés ni journalisés
+        (Cache-Control no-store). Le journal d'audit garde seulement « Numéro de carte affiché ».
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardPinInput'
+      responses:
+        '200':
+          description: Données de la carte
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardReveal'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /me/cards/{id}/transactions:
+    get:
+      tags:
+        - Espaces web
+      summary: Espace client — mouvements de la carte chez l'émetteur (achats, chargements) (D51)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Mouvements, les plus récents d'abord
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CardTransaction'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /me/mobile-money/withdrawals:
     post:
       tags:
@@ -3186,6 +3732,39 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /webhooks/ziiropay:
+    post:
+      tags:
+        - Public
+      summary: Notification de l'émetteur de cartes ZiiroPay (D51)
+      description: >-
+        Non signée : son contenu sert seulement à savoir quelle carte relire chez l'émetteur
+        (aucune écriture d'après la notification seule). « virtualcard.created.complete » d'une
+        création restée sans réponse : rattachée à la seule demande en attente du même titulaire
+        (identifiant client vérifié chez l'émetteur). Répond toujours 200.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event:
+                  type: string
+                cardId:
+                  type: string
+      responses:
+        '200':
+          description: Reçue
+    get:
+      tags:
+        - Public
+      summary: Adresse du webhook ZiiroPay en ligne (test d'accessibilité)
+      security: []
+      responses:
+        '200':
+          description: En ligne
 components:
   securitySchemes:
     bearer:
@@ -3823,6 +4402,8 @@ components:
         - BILL_PAYMENT
         - AIRTIME
         - NFC_PAYMENT
+        - VIRTUAL_CARD_ISSUE
+        - VIRTUAL_CARD_FUNDING
     Fee:
       type: object
       required:
@@ -5288,8 +5869,10 @@ components:
         envoi entre clients (D44)
     LedgerChannel:
       type: string
-      enum: [AGENT, MOBILE_MONEY, CARD, CRYPTO]
-      description: Canal d'un dépôt ou d'un retrait (D42) ; carte et crypto par SasPay (D46)
+      enum: [AGENT, MOBILE_MONEY, CARD, CRYPTO, VIRTUAL_CARD]
+      description: >-
+        Canal d'un dépôt ou d'un retrait (D42) ; carte et crypto par SasPay (D46) ; carte virtuelle
+        (D51) : chargement depuis le portefeuille ou retrait vers le portefeuille
     CashChannel:
       type: string
       enum: [AGENT, MOBILE_MONEY]
@@ -5306,7 +5889,7 @@ components:
       enum: [MPESA, ORANGE_MONEY, AIRTEL_MONEY, AFRICELL_MONEY]
     InternalWalletKind:
       type: string
-      enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS, PAYMENT_PARTNER]
+      enum: [TREASURY, FEES, COMMISSIONS, ADJUSTMENTS, PAYMENT_PARTNER, CARD_ISSUER]
     LedgerAmount:
       type: string
       description: Montant positif en chaîne (« 150000 », « 12.50 ») ; espaces et virgule acceptés en entrée ; décimales limitées à celles de la devise
@@ -6675,3 +7258,525 @@ components:
         createdAt:
           type: string
           format: date-time
+    VirtualCardStatus:
+      type: string
+      enum: [PENDING, ACTIVE, FROZEN, TERMINATED, FAILED]
+      description: >-
+        PENDING = vérification d'identité ou création en cours ; FAILED = création refusée
+        (argent rendu)
+    VirtualCardOperationKind:
+      type: string
+      enum: [ISSUE, FUND, UNLOAD]
+      description: Création avec premier chargement, recharge, retrait vers le portefeuille
+    CardHolderStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+    VirtualCardOperation:
+      type: object
+      required:
+        - id
+        - cardId
+        - kind
+        - status
+        - cardAmount
+        - currency
+        - amount
+        - fee
+        - accountAmount
+        - rate
+        - failureReason
+        - transactionRef
+        - createdAt
+        - completedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        cardId:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/VirtualCardOperationKind'
+        status:
+          $ref: '#/components/schemas/MobileMoneyStatus'
+        cardAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Montant chargé sur la carte ou retiré (USD)
+        currency:
+          type: string
+          description: Portefeuille débité ou crédité
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        accountAmount:
+          $ref: '#/components/schemas/Decimal'
+          description: Chargement — débité (montant + frais) ; retrait — crédité
+        rate:
+          $ref: '#/components/schemas/Decimal'
+          description: 1 USD = rate unités de la devise du portefeuille
+        failureReason:
+          type: string
+          nullable: true
+        transactionRef:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+    VirtualCard:
+      type: object
+      required:
+        - id
+        - status
+        - holderName
+        - brand
+        - last4
+        - expiry
+        - balance
+        - currency
+        - balanceCheckedAt
+        - statusReason
+        - createdAt
+        - activatedAt
+        - terminatedAt
+        - pendingOperation
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/VirtualCardStatus'
+        holderName:
+          type: string
+        brand:
+          type: string
+          nullable: true
+        last4:
+          type: string
+          nullable: true
+        expiry:
+          type: string
+          nullable: true
+          description: MM/AAAA
+        balance:
+          $ref: '#/components/schemas/Decimal'
+          description: Dernier solde connu chez l'émetteur (USD)
+        currency:
+          type: string
+        balanceCheckedAt:
+          type: string
+          format: date-time
+          nullable: true
+        statusReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        activatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        terminatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        pendingOperation:
+          allOf:
+            - $ref: '#/components/schemas/VirtualCardOperation'
+          nullable: true
+    CardHolder:
+      type: object
+      required:
+        - status
+        - email
+        - rejectionReason
+        - placeOfBirth
+        - occupation
+        - employmentStatus
+        - accountPurpose
+        - annualSalary
+        - expectedMonthlyVolume
+        - line1
+        - city
+        - state
+        - postalCode
+      properties:
+        status:
+          $ref: '#/components/schemas/CardHolderStatus'
+        email:
+          type: string
+        rejectionReason:
+          type: string
+          nullable: true
+        placeOfBirth:
+          type: string
+        occupation:
+          type: string
+        employmentStatus:
+          type: string
+        accountPurpose:
+          type: string
+        annualSalary:
+          type: string
+        expectedMonthlyVolume:
+          type: string
+        line1:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        postalCode:
+          type: string
+    CardHolderInput:
+      type: object
+      required:
+        - email
+        - placeOfBirth
+        - occupation
+        - employmentStatus
+        - accountPurpose
+        - annualSalary
+        - expectedMonthlyVolume
+        - line1
+        - city
+        - state
+      properties:
+        email:
+          type: string
+          format: email
+        placeOfBirth:
+          type: string
+        occupation:
+          type: string
+        employmentStatus:
+          type: string
+          enum: [employed, self_employed, student, unemployed, retired]
+        accountPurpose:
+          type: string
+          enum: [online_shopping, subscriptions, travel, business_expenses, advertising, other]
+        annualSalary:
+          type: string
+          enum: ['0-5000', '5000-20000', '20000-50000', '50000+']
+        expectedMonthlyVolume:
+          type: string
+          enum: ['0-500', '500-2000', '2000-5000', '5000+']
+        line1:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+          description: Province
+        postalCode:
+          type: string
+          description: Facultatif (« 00000 » par défaut)
+    SpaceCards:
+      type: object
+      required:
+        - enabled
+        - sandbox
+        - kycLevel
+        - requiredKycLevel
+        - canRequest
+        - multipleCards
+        - minIssueAmount
+        - minFundAmount
+        - currency
+        - walletCurrencies
+        - testMaxAmount
+        - holder
+        - prefill
+        - cards
+      properties:
+        enabled:
+          type: boolean
+        sandbox:
+          type: boolean
+        kycLevel:
+          type: integer
+        requiredKycLevel:
+          type: integer
+        canRequest:
+          type: boolean
+        multipleCards:
+          type: boolean
+        minIssueAmount:
+          $ref: '#/components/schemas/Decimal'
+        minFundAmount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+        walletCurrencies:
+          type: array
+          items:
+            type: string
+        testMaxAmount:
+          type: string
+          nullable: true
+        holder:
+          allOf:
+            - $ref: '#/components/schemas/CardHolder'
+          nullable: true
+        prefill:
+          type: object
+          required: [email, line1, city]
+          properties:
+            email:
+              type: string
+              nullable: true
+            line1:
+              type: string
+              nullable: true
+            city:
+              type: string
+              nullable: true
+        cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/VirtualCard'
+    SpaceCardRequestInput:
+      type: object
+      required: [holder, amount, pin, idempotencyKey]
+      properties:
+        holder:
+          $ref: '#/components/schemas/CardHolderInput'
+        amount:
+          $ref: '#/components/schemas/LedgerAmount'
+        currency:
+          type: string
+          enum: [USD, CDF]
+          default: USD
+        pin:
+          type: string
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    SpaceCardMoveInput:
+      type: object
+      required: [amount, pin, idempotencyKey]
+      properties:
+        amount:
+          $ref: '#/components/schemas/LedgerAmount'
+        currency:
+          type: string
+          enum: [USD, CDF]
+          default: USD
+        pin:
+          type: string
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+    CardPinInput:
+      type: object
+      required: [pin]
+      properties:
+        pin:
+          type: string
+    CardQuote:
+      type: object
+      required: [kind, cardAmount, currency, amount, fee, accountAmount, rate]
+      properties:
+        kind:
+          $ref: '#/components/schemas/VirtualCardOperationKind'
+        cardAmount:
+          $ref: '#/components/schemas/Decimal'
+        currency:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        fee:
+          $ref: '#/components/schemas/Decimal'
+        accountAmount:
+          $ref: '#/components/schemas/Decimal'
+        rate:
+          $ref: '#/components/schemas/Decimal'
+    CardReveal:
+      type: object
+      required: [number, cvv, expiry, holderName]
+      properties:
+        number:
+          type: string
+          nullable: true
+        cvv:
+          type: string
+          nullable: true
+        expiry:
+          type: string
+          nullable: true
+        holderName:
+          type: string
+    CardTransaction:
+      type: object
+      required: [id, date, description, amount, type, status, merchant]
+      properties:
+        id:
+          type: string
+          nullable: true
+        date:
+          type: string
+          nullable: true
+        description:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Decimal'
+        type:
+          type: string
+          enum: [DEBIT, CREDIT]
+        status:
+          type: string
+          nullable: true
+        merchant:
+          type: string
+          nullable: true
+    AdminVirtualCardOperation:
+      allOf:
+        - $ref: '#/components/schemas/VirtualCardOperation'
+        - type: object
+          required: [submittedAt, providerRef, createdBy]
+          properties:
+            submittedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Transmise à l'émetteur (en attente + transmise = issue inconnue)
+            providerRef:
+              type: string
+              nullable: true
+            createdBy:
+              type: string
+              nullable: true
+    AdminVirtualCard:
+      allOf:
+        - $ref: '#/components/schemas/VirtualCard'
+        - type: object
+          required: [account, providerId, holderStatus, operations]
+          properties:
+            account:
+              type: object
+              required: [id, name, phone]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                phone:
+                  type: string
+            providerId:
+              type: string
+              nullable: true
+            holderStatus:
+              allOf:
+                - $ref: '#/components/schemas/CardHolderStatus'
+              nullable: true
+            operations:
+              type: array
+              items:
+                $ref: '#/components/schemas/AdminVirtualCardOperation'
+    VirtualCardList:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminVirtualCard'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    AdminCardActionInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 255
+    ResolveCardOperationInput:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [SUCCESS, FAILED]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 255
+        providerCardId:
+          type: string
+          description: Création réussie chez l'émetteur sans réponse — identifiant de la carte
+    CardSettingsInput:
+      type: object
+      required: [enabled, multipleCards, minIssueAmount, minFundAmount]
+      properties:
+        enabled:
+          type: boolean
+        multipleCards:
+          type: boolean
+        minIssueAmount:
+          $ref: '#/components/schemas/LedgerAmount'
+        minFundAmount:
+          $ref: '#/components/schemas/LedgerAmount'
+    CardSettings:
+      type: object
+      required:
+        - enabled
+        - multipleCards
+        - minIssueAmount
+        - minFundAmount
+        - configured
+        - sandbox
+        - issuerCosts
+        - mainBalance
+        - cardsBalance
+        - activeCards
+        - pendingOperations
+      properties:
+        enabled:
+          type: boolean
+        multipleCards:
+          type: boolean
+        minIssueAmount:
+          $ref: '#/components/schemas/Decimal'
+        minFundAmount:
+          $ref: '#/components/schemas/Decimal'
+        configured:
+          type: boolean
+          description: Clé ZiiroPay présente dans le .env du serveur
+        sandbox:
+          type: boolean
+        issuerCosts:
+          type: object
+          required: [issue, funding]
+          properties:
+            issue:
+              $ref: '#/components/schemas/IssuerCost'
+            funding:
+              $ref: '#/components/schemas/IssuerCost'
+        mainBalance:
+          type: string
+          nullable: true
+          description: Solde principal chez ZiiroPay (USD), null si inconnu
+        cardsBalance:
+          $ref: '#/components/schemas/Decimal'
+        activeCards:
+          type: integer
+        pendingOperations:
+          type: integer
+    IssuerCost:
+      type: object
+      required: [fixed, percent]
+      properties:
+        fixed:
+          $ref: '#/components/schemas/Decimal'
+        percent:
+          $ref: '#/components/schemas/Decimal'

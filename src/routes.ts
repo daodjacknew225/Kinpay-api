@@ -22,6 +22,7 @@ import * as settings from './modules/settings/settings.controller';
 import { spaceRoutes } from './modules/space/space.routes';
 import * as mobileMoney from './modules/mobile-money/mobile-money.controller';
 import * as crypto from './modules/mobile-money/crypto.controller';
+import * as cards from './modules/cards/cards.controller';
 import * as transactions from './modules/transactions/transactions.controller';
 
 /** Table de routage de l'API. Chaque route /api/admin/* exige un JWT et la permission requise. */
@@ -159,6 +160,9 @@ export function apiRoutes(): Router {
     requirePermission('CURRENCIES', 'EDIT'),
     crypto.removeLogo,
   );
+  // Cartes virtuelles (D51) : ouverture du service, une ou plusieurs cartes, minimums
+  admin.get('/settings/virtual-cards', requirePermission('MODULES', 'VIEW'), cards.settings);
+  admin.put('/settings/virtual-cards', requirePermission('MODULES', 'EDIT'), cards.updateSettings);
   // Mobile money hors RDC (D47) : pays, taux de leur devise, grilles de frais par pays
   admin.get(
     '/settings/partner-countries',
@@ -238,6 +242,15 @@ export function apiRoutes(): Router {
   admin.get('/transactions/mobile-money/:id', tx('VIEW'), mobileMoney.detail);
   admin.post('/transactions/mobile-money/deposits', tx('EDIT'), mobileMoney.adminDeposit);
   admin.post('/transactions/mobile-money/withdrawals', tx('EDIT'), mobileMoney.adminWithdrawal);
+  // Cartes virtuelles (D51) : consultation « voir », gel « modifier », résiliation et
+  // régularisation d'une opération sans réponse de l'émetteur « valider »
+  admin.get('/transactions/virtual-cards', tx('VIEW'), cards.adminList);
+  admin.get('/transactions/virtual-cards/:id', tx('VIEW'), cards.adminDetail);
+  admin.get('/transactions/virtual-cards/:id/movements', tx('VIEW'), cards.adminTransactions);
+  admin.post('/transactions/virtual-cards/:id/freeze', tx('EDIT'), cards.adminFreeze);
+  admin.post('/transactions/virtual-cards/:id/unfreeze', tx('EDIT'), cards.adminUnfreeze);
+  admin.post('/transactions/virtual-cards/:id/terminate', tx('APPROVE'), cards.adminTerminate);
+  admin.post('/transactions/virtual-card-operations/:id/resolve', tx('APPROVE'), cards.resolve);
   admin.get('/transactions/:id', tx('VIEW'), transactions.detail);
   admin.post('/transactions/agent-funding', tx('EDIT'), transactions.fundAgent);
   admin.post('/transactions/agent-defunding', tx('EDIT'), transactions.defundAgent);

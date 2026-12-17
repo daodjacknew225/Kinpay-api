@@ -4,6 +4,7 @@ import { SPACE_CSRF_COOKIE, csrfGuard } from '../../middlewares/csrf';
 import { authRateLimits } from '../../middlewares/rate-limit';
 import * as mobileMoney from '../mobile-money/mobile-money.controller';
 import * as crypto from '../mobile-money/crypto.controller';
+import * as cards from '../cards/cards.controller';
 import * as space from './space.controller';
 
 /**
@@ -61,6 +62,18 @@ export function spaceRoutes(): Router {
   router.get('/crypto/chart', ...client, crypto.chart);
   router.post('/crypto/deposits', limit.session, ...client, crypto.spaceDeposit);
   router.post('/crypto/withdrawals', limit.credentials, ...client, crypto.spaceWithdrawal);
+
+  // Espace client : cartes virtuelles par l'émetteur ZiiroPay (D51)
+  router.get('/cards', ...client, cards.list);
+  router.get('/cards/quote', ...client, cards.quote);
+  router.get('/cards/operations/:id', ...client, cards.operation);
+  router.post('/cards', limit.credentials, ...client, cards.request);
+  router.post('/cards/:id/fund', limit.credentials, ...client, cards.fund);
+  router.post('/cards/:id/unload', limit.credentials, ...client, cards.unload);
+  router.post('/cards/:id/freeze', limit.session, ...client, cards.freeze);
+  router.post('/cards/:id/unfreeze', limit.credentials, ...client, cards.unfreeze);
+  router.post('/cards/:id/reveal', limit.credentials, ...client, cards.reveal);
+  router.get('/cards/:id/transactions', ...client, cards.transactions);
 
   return router;
 }

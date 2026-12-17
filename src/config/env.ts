@@ -62,6 +62,13 @@ const schema = z.object({
   FONDEKA_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
   /** Clé LIVE hors production SANS plafond : choix explicite du porteur (opérations réelles). */
   FONDEKA_ALLOW_LIVE_UNCAPPED: optional(z.stringbool()),
+  // Cartes virtuelles par l'émetteur ZiiroPay (D51). Sans clé secrète, le service est fermé.
+  ZIIROPAY_API_URL: z.url().default('https://www.ziiropay.com/api'),
+  ZIIROPAY_SECRET_KEY: optional(z.string().min(10)),
+  /** sandbox (test, argent fictif) ou live ; live hors production exige un plafond. */
+  ZIIROPAY_MODE: z.enum(['sandbox', 'live']).default('sandbox'),
+  /** Plafond par chargement de carte (USD) en mode live hors production ; sans lui, service fermé. */
+  ZIIROPAY_TEST_MAX_AMOUNT_USD: optional(z.coerce.number().positive()),
   // Délai après lequel une opération sans réponse est revérifiée puis, si besoin, déclarée échouée
   MOBILE_MONEY_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(15),
 });

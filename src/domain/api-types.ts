@@ -31,6 +31,9 @@ import type {
   PartnerOperator,
   NfcTransactionStatus,
   RateSource,
+  CardHolderStatus,
+  VirtualCardOperationKind,
+  VirtualCardStatus,
 } from './enums';
 import type { PermissionKey } from './permissions';
 
@@ -1032,3 +1035,160 @@ export interface AdminMobileMoneyOperationDto extends MobileMoneyOperationDto {
 }
 
 export type MobileMoneyOperationListResponse = Paginated<AdminMobileMoneyOperationDto>;
+
+// ── Cartes virtuelles (D51) ──────────────────────────────────
+
+/** Chargement (création, recharge) ou retrait d'une carte. */
+export interface VirtualCardOperationDto {
+  id: string;
+  cardId: string;
+  kind: VirtualCardOperationKind;
+  status: MobileMoneyStatus;
+  /** Montant chargé sur la carte ou retiré de la carte (USD). */
+  cardAmount: string;
+  /** Portefeuille débité ou crédité : devise, contre-valeur, frais KinPay. */
+  currency: string;
+  amount: string;
+  fee: string;
+  /** Chargement : montant débité (montant + frais) ; retrait : montant crédité. */
+  accountAmount: string;
+  /** 1 USD = `rate` unités de `currency`. */
+  rate: string;
+  failureReason: string | null;
+  transactionRef: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+/** Carte virtuelle Visa en dollars : jamais de numéro complet ni de CVV (voir CardRevealDto). */
+export interface VirtualCardDto {
+  id: string;
+  status: VirtualCardStatus;
+  holderName: string;
+  brand: string | null;
+  last4: string | null;
+  /** « MM/AAAA » */
+  expiry: string | null;
+  /** Dernier solde connu chez l'émetteur (USD). */
+  balance: string;
+  currency: string;
+  balanceCheckedAt: string | null;
+  statusReason: string | null;
+  createdAt: string;
+  activatedAt: string | null;
+  terminatedAt: string | null;
+  /** Opération en cours (création, recharge, retrait), s'il y en a une. */
+  pendingOperation: VirtualCardOperationDto | null;
+}
+
+/** Informations du titulaire transmises à l'émetteur pour vérifier son identité. */
+export interface CardHolderDto {
+  status: CardHolderStatus;
+  email: string;
+  rejectionReason: string | null;
+  placeOfBirth: string;
+  occupation: string;
+  employmentStatus: string;
+  accountPurpose: string;
+  annualSalary: string;
+  expectedMonthlyVolume: string;
+  line1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+}
+
+/** Espace client : rubrique « Mes cartes ». */
+export interface SpaceCardsDto {
+  /** Service ouvert (émetteur configuré et cartes ouvertes dans la console). */
+  enabled: boolean;
+  /** Émetteur en mode test : cartes fictives. */
+  sandbox: boolean;
+  kycLevel: number;
+  requiredKycLevel: number;
+  /** Une nouvelle carte peut être demandée maintenant. */
+  canRequest: boolean;
+  multipleCards: boolean;
+  /** Minimums en dollars : premier chargement, recharge. */
+  minIssueAmount: string;
+  minFundAmount: string;
+  /** Devise des cartes (USD) et portefeuilles possibles (USD, CDF au cours KinPay). */
+  currency: string;
+  walletCurrencies: string[];
+  /** Recette en mode réel : chargement maximum (USD) ; sinon null. */
+  testMaxAmount: string | null;
+  holder: CardHolderDto | null;
+  /** Adresse du compte, pour préremplir le formulaire. */
+  prefill: { email: string | null; line1: string | null; city: string | null };
+  cards: VirtualCardDto[];
+}
+
+/** Montants d'une opération de carte, affichés avant la confirmation. */
+export interface CardQuoteDto {
+  kind: VirtualCardOperationKind;
+  cardAmount: string;
+  currency: string;
+  amount: string;
+  fee: string;
+  accountAmount: string;
+  rate: string;
+}
+
+/** Numéro complet, CVV et expiration : affichés une fois, jamais enregistrés. */
+export interface CardRevealDto {
+  number: string | null;
+  cvv: string | null;
+  expiry: string | null;
+  holderName: string;
+}
+
+/** Mouvement d'une carte chez l'émetteur (achat, chargement…). */
+export interface CardTransactionDto {
+  id: string | null;
+  date: string | null;
+  description: string;
+  amount: string;
+  type: 'DEBIT' | 'CREDIT';
+  status: string | null;
+  merchant: string | null;
+}
+
+export interface AdminVirtualCardOperationDto extends VirtualCardOperationDto {
+  submittedAt: string | null;
+  providerRef: string | null;
+  /** Administrateur à l'origine ; null = le client ou une mise à jour automatique. */
+  createdBy: string | null;
+}
+
+/** Console : carte, avec le titulaire et ses opérations (détail). */
+export interface AdminVirtualCardDto extends VirtualCardDto {
+  account: { id: string; name: string; phone: string };
+  providerId: string | null;
+  holderStatus: CardHolderStatus | null;
+  operations: AdminVirtualCardOperationDto[];
+}
+
+export type VirtualCardListResponse = Paginated<AdminVirtualCardDto>;
+
+/** Console : réglages et état du service. */
+export interface CardSettingsDto {
+  enabled: boolean;
+  multipleCards: boolean;
+  minIssueAmount: string;
+  minFundAmount: string;
+  /** Clé de l'émetteur présente dans le .env du serveur. */
+  configured: boolean;
+  sandbox: boolean;
+  /** Coûts de l'émetteur (forfait actuel), en dollars et pourcentage. */
+  issuerCosts: {
+    issue: { fixed: string; percent: string };
+    funding: { fixed: string; percent: string };
+  };
+  /** Solde principal chez l'émetteur (null : inconnu). */
+  mainBalance: string | null;
+  /** Total des derniers soldes connus des cartes actives ou gelées. */
+  cardsBalance: string;
+  activeCards: number;
+  /** Opérations sans réponse de l'émetteur, à régulariser. */
+  pendingOperations: number;
+}

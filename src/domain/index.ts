@@ -19,3 +19,4 @@ export * from './schemas/transactions';
 export * from './schemas/space';
 export * from './schemas/mobile-money';
 export * from './schemas/crypto';
+export * from './schemas/cards';

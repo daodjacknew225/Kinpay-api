@@ -115,6 +115,9 @@ enum FeeOperation {
   BILL_PAYMENT
   AIRTIME
   NFC_PAYMENT
+  /// Cartes virtuelles (D51)
+  VIRTUAL_CARD_ISSUE
+  VIRTUAL_CARD_FUNDING
 }
 
 /// Type de frais d'une plage (D29)
@@ -163,6 +166,8 @@ enum InternalWalletKind {
   ADJUSTMENTS
   /// Argent détenu chez le partenaire de paiement (SasPay, D45) : encaissements et retraits mobile money
   PAYMENT_PARTNER
+  /// Argent chargé sur les cartes virtuelles, détenu chez l'émetteur ZiiroPay (D51)
+  CARD_ISSUER
 }
 
 /// Type d'une transaction du grand livre (D41) ; d'autres types viendront aux sprints 5 et 6
@@ -185,6 +190,8 @@ enum LedgerChannel {
   CARD
   /// Cryptomonnaie (stablecoins) par le partenaire de paiement (D46)
   CRYPTO
+  /// Carte virtuelle (D51) : chargement depuis le portefeuille, retrait vers le portefeuille
+  VIRTUAL_CARD
 }
 
 /// Moyen de paiement d'une opération passée par le partenaire (D45, D46)
@@ -215,6 +222,34 @@ enum MobileMoneyStatus {
   PENDING
   SUCCESS
   FAILED
+}
+
+/// Carte virtuelle (D51)
+enum VirtualCardStatus {
+  /// Demandée : vérification d'identité ou création chez l'émetteur en cours
+  PENDING
+  ACTIVE
+  FROZEN
+  TERMINATED
+  /// Création refusée : argent réservé remboursé
+  FAILED
+}
+
+/// Opération sur une carte virtuelle (D51)
+enum VirtualCardOperationKind {
+  /// Création de la carte avec son premier chargement
+  ISSUE
+  /// Recharge depuis le portefeuille
+  FUND
+  /// Retrait du solde de la carte vers le portefeuille
+  UNLOAD
+}
+
+/// Vérification d'identité du titulaire chez l'émetteur des cartes (D51)
+enum CardHolderStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum AdminTokenType {
@@ -381,6 +416,9 @@ model Account {
   savedRecipients   SavedRecipient[]        @relation("RecipientOwner")
   savedBy           SavedRecipient[]        @relation("RecipientTarget")
   mobileMoneyOps    MobileMoneyOperation[]
+  cardHolder        CardHolder?
+  virtualCards      VirtualCard[]
+  virtualCardOps    VirtualCardOperation[]
 
   @@index([type, status])
   @@index([type, kycLevel])
@@ -699,6 +737,7 @@ model LedgerTransaction {
   reverses             LedgerTransaction?    @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
   reversal             LedgerTransaction?    @relation("Reversal")
   mobileMoneyOperation MobileMoneyOperation?
+  virtualCardOperation VirtualCardOperation?
   entries              LedgerEntry[]
 
   @@index([createdAt(sort: Desc)])
@@ -895,4 +934,107 @@ model SavedRecipient {
   @@unique([ownerId, recipientId])
   @@index([recipientId])
   @@map("destinataires_enregistres")
+}
+
+// ─── Cartes virtuelles (D51) ──────────────────────────────────
+
+/// Titulaire de cartes chez l'émetteur ZiiroPay : informations demandées par sa vérification
+/// d'identité (en plus du KYC KinPay de niveau 2) et identifiant client chez l'émetteur.
+model CardHolder {
+  id                    String           @id @default(uuid()) @db.Char(36)
+  accountId             String           @unique @map("compte_id") @db.Char(36)
+  /// Adresse e-mail transmise à l'émetteur (clé de sa vérification d'identité)
+  email                 String           @db.VarChar(254)
+  status                CardHolderStatus @default(PENDING) @map("statut")
+  /// Identifiant client chez l'émetteur, connu une fois l'identité vérifiée
+  customerId            String?          @map("client_emetteur_id") @db.VarChar(64)
+  rejectionReason       String?          @map("motif_refus") @db.VarChar(255)
+  placeOfBirth          String           @map("lieu_naissance") @db.VarChar(100)
+  occupation            String           @map("profession") @db.VarChar(100)
+  employmentStatus      String           @map("situation_pro") @db.VarChar(30)
+  accountPurpose        String           @map("usage_prevu") @db.VarChar(30)
+  annualSalary          String           @map("revenu_annuel") @db.VarChar(20)
+  expectedMonthlyVolume String           @map("volume_mensuel") @db.VarChar(20)
+  line1                 String           @map("adresse") @db.VarChar(255)
+  city                  String           @map("ville") @db.VarChar(100)
+  state                 String           @map("province") @db.VarChar(100)
+  postalCode            String           @map("code_postal") @db.VarChar(20)
+  submittedAt           DateTime?        @map("soumis_le")
+  checkedAt             DateTime?        @map("verifie_le")
+  createdAt             DateTime         @default(now()) @map("cree_le")
+  updatedAt             DateTime         @updatedAt @map("modifie_le")
+
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@index([status])
+  @@map("titulaires_cartes")
+}
+
+/// Carte virtuelle Visa en dollars (D51). Jamais de numéro complet ni de CVV en base : ils sont
+/// lus chez l'émetteur à la demande du titulaire (PIN exigé) et ne sont pas journalisés.
+model VirtualCard {
+  id               String            @id @default(uuid()) @db.Char(36)
+  accountId        String            @map("compte_id") @db.Char(36)
+  /// Identifiant de la carte chez l'émetteur (card_id), connu à la création
+  providerId       String?           @unique @map("emetteur_id") @db.VarChar(64)
+  status           VirtualCardStatus @default(PENDING) @map("statut")
+  holderName       String            @map("nom_titulaire") @db.VarChar(100)
+  brand            String?           @map("reseau") @db.VarChar(20)
+  last4            String?           @map("fin_numero") @db.VarChar(4)
+  /// « MM/AAAA »
+  expiry           String?           @map("expiration") @db.VarChar(7)
+  /// Dernier solde connu chez l'émetteur (USD)
+  balance          Decimal           @default(0) @map("solde") @db.Decimal(28, 8)
+  balanceCheckedAt DateTime?         @map("solde_verifie_le")
+  /// Motif du dernier gel, de la résiliation ou de l'échec
+  statusReason     String?           @map("motif_statut") @db.VarChar(255)
+  activatedAt      DateTime?         @map("activee_le")
+  terminatedAt     DateTime?         @map("resiliee_le")
+  createdAt        DateTime          @default(now()) @map("cree_le")
+  updatedAt        DateTime          @updatedAt @map("modifie_le")
+
+  account    Account                @relation(fields: [accountId], references: [id])
+  operations VirtualCardOperation[]
+
+  @@index([accountId, status])
+  @@index([status, createdAt])
+  @@map("cartes_virtuelles")
+}
+
+/// Chargement (création, recharge) ou retrait d'une carte (D51). Montant de la carte en USD ;
+/// montant, frais et taux côté portefeuille (USD ou CDF au cours KinPay).
+model VirtualCardOperation {
+  id             String                   @id @default(uuid()) @db.Char(36)
+  cardId         String                   @map("carte_id") @db.Char(36)
+  accountId      String                   @map("compte_id") @db.Char(36)
+  kind           VirtualCardOperationKind @map("nature")
+  status         MobileMoneyStatus        @default(PENDING) @map("statut")
+  /// Montant chargé sur la carte ou retiré de la carte (USD)
+  cardAmount     Decimal                  @map("montant_carte") @db.Decimal(28, 8)
+  /// Portefeuille débité ou crédité : devise, contre-valeur du montant, frais KinPay
+  currency       String                   @map("devise") @db.VarChar(10)
+  amount         Decimal                  @map("montant") @db.Decimal(28, 8)
+  fee            Decimal                  @default(0) @map("frais") @db.Decimal(28, 8)
+  /// 1 USD = `rate` unités de la devise du portefeuille (1 en dollars)
+  rate           Decimal                  @default(1) @map("taux") @db.Decimal(28, 12)
+  /// Écriture au grand livre : chargement réservé dès la demande, retrait à la confirmation
+  transactionId  String?                  @unique @map("transaction_id") @db.Char(36)
+  /// Demande transmise à l'émetteur (pas de nouvel envoi automatique : l'émetteur n'a pas de clé
+  /// d'idempotence ; une issue inconnue est régularisée depuis la console)
+  submittedAt    DateTime?                @map("transmise_le")
+  providerRef    String?                  @map("emetteur_reference") @db.VarChar(100)
+  failureReason  String?                  @map("motif_echec") @db.VarChar(255)
+  idempotencyKey String                   @unique @map("cle_idempotence") @db.VarChar(64)
+  createdById    String?                  @map("cree_par_id") @db.Char(36)
+  lastCheckedAt  DateTime?                @map("verifiee_le")
+  completedAt    DateTime?                @map("terminee_le")
+  createdAt      DateTime                 @default(now()) @map("cree_le")
+
+  card        VirtualCard        @relation(fields: [cardId], references: [id])
+  account     Account            @relation(fields: [accountId], references: [id])
+  transaction LedgerTransaction? @relation(fields: [transactionId], references: [id])
+
+  @@index([cardId, createdAt])
+  @@index([status, createdAt])
+  @@map("operations_cartes")
 }

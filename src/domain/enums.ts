@@ -132,6 +132,8 @@ export const FEE_OPERATIONS = [
   'BILL_PAYMENT',
   'AIRTIME',
   'NFC_PAYMENT',
+  'VIRTUAL_CARD_ISSUE',
+  'VIRTUAL_CARD_FUNDING',
 ] as const;
 export type FeeOperation = (typeof FEE_OPERATIONS)[number];
 export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
@@ -148,6 +150,8 @@ export const FEE_OPERATION_LABELS: Record<FeeOperation, string> = {
   BILL_PAYMENT: 'Paiement de facture',
   AIRTIME: 'Recharge mobile',
   NFC_PAYMENT: 'Paiement NFC',
+  VIRTUAL_CARD_ISSUE: 'Activation de carte virtuelle',
+  VIRTUAL_CARD_FUNDING: 'Recharge de carte virtuelle',
 };
 
 /** Type de frais d'une plage (D29) : pourcentage du montant ou montant fixe. */
@@ -177,6 +181,8 @@ export const DEFAULT_FEE_PAYER: Record<FeeOperation, FeePayer> = {
   BILL_PAYMENT: 'CLIENT',
   AIRTIME: 'CLIENT',
   NFC_PAYMENT: 'MERCHANT',
+  VIRTUAL_CARD_ISSUE: 'CLIENT',
+  VIRTUAL_CARD_FUNDING: 'CLIENT',
 };
 /**
  * Opérations dont l'admin choisit qui paie les frais, et parmi quels payeurs (D34) ;
@@ -331,6 +337,7 @@ export const INTERNAL_WALLET_KINDS = [
   'COMMISSIONS',
   'ADJUSTMENTS',
   'PAYMENT_PARTNER',
+  'CARD_ISSUER',
 ] as const;
 export type InternalWalletKind = (typeof INTERNAL_WALLET_KINDS)[number];
 export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
@@ -339,6 +346,7 @@ export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
   COMMISSIONS: 'Commissions versées',
   ADJUSTMENTS: 'Ajustements',
   PAYMENT_PARTNER: 'Fonds chez le partenaire (SasPay)',
+  CARD_ISSUER: 'Fonds cartes (ZiiroPay)',
 };
 
 /** Sens d'un ajustement : crédit (le solde augmente) ou débit. */
@@ -346,13 +354,14 @@ export const ADJUSTMENT_DIRECTIONS = ['CREDIT', 'DEBIT'] as const;
 export type AdjustmentDirection = (typeof ADJUSTMENT_DIRECTIONS)[number];
 
 /** Canal d'un dépôt ou d'un retrait (D42) ; carte et crypto par le partenaire de paiement (D46). */
-export const LEDGER_CHANNELS = ['AGENT', 'MOBILE_MONEY', 'CARD', 'CRYPTO'] as const;
+export const LEDGER_CHANNELS = ['AGENT', 'MOBILE_MONEY', 'CARD', 'CRYPTO', 'VIRTUAL_CARD'] as const;
 export type LedgerChannel = (typeof LEDGER_CHANNELS)[number];
 export const LEDGER_CHANNEL_LABELS: Record<LedgerChannel, string> = {
   AGENT: 'Chez un agent',
   MOBILE_MONEY: 'Mobile money',
   CARD: 'Carte bancaire',
   CRYPTO: 'Crypto',
+  VIRTUAL_CARD: 'Carte virtuelle',
 };
 /** Canaux d'un dépôt ou d'un retrait saisi à la console (D42). */
 export const CASH_CHANNELS = ['AGENT', 'MOBILE_MONEY'] as const satisfies readonly LedgerChannel[];
@@ -761,3 +770,108 @@ export const MOBILE_MONEY_STATUS_LABELS: Record<MobileMoneyStatus, string> = {
 /** Sens d'une opération d'argent : « Ajouter de l'argent » ou « Faire un retrait » (D42). */
 export const CASH_DIRECTIONS = ['IN', 'OUT'] as const;
 export type CashDirection = (typeof CASH_DIRECTIONS)[number];
+
+// ── Cartes virtuelles (D51) : émetteur ZiiroPay ──────────────
+
+/** Devise des cartes virtuelles : cartes Visa en dollars. */
+export const VIRTUAL_CARD_CURRENCY = 'USD';
+/** Portefeuilles débités (recharge) ou crédités (retrait) : dollars, ou francs au cours KinPay. */
+export const VIRTUAL_CARD_WALLET_CURRENCIES = ['USD', 'CDF'] as const;
+export type VirtualCardWalletCurrency = (typeof VIRTUAL_CARD_WALLET_CURRENCIES)[number];
+/** Niveau KYC exigé pour activer une carte (choix du porteur, 17/12/2026). */
+export const VIRTUAL_CARD_MIN_KYC_LEVEL = 2;
+
+export const VIRTUAL_CARD_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'FROZEN',
+  'TERMINATED',
+  'FAILED',
+] as const;
+export type VirtualCardStatus = (typeof VIRTUAL_CARD_STATUSES)[number];
+export const VIRTUAL_CARD_STATUS_LABELS: Record<VirtualCardStatus, string> = {
+  PENDING: 'En cours de création',
+  ACTIVE: 'Active',
+  FROZEN: 'Gelée',
+  TERMINATED: 'Résiliée',
+  FAILED: 'Non créée',
+};
+
+/** Opération sur une carte : création (premier chargement), recharge, retrait vers le portefeuille. */
+export const VIRTUAL_CARD_OPERATION_KINDS = ['ISSUE', 'FUND', 'UNLOAD'] as const;
+export type VirtualCardOperationKind = (typeof VIRTUAL_CARD_OPERATION_KINDS)[number];
+export const VIRTUAL_CARD_OPERATION_LABELS: Record<VirtualCardOperationKind, string> = {
+  ISSUE: 'Activation de la carte',
+  FUND: 'Recharge de la carte',
+  UNLOAD: 'Retrait vers le portefeuille',
+};
+
+/** Vérification d'identité du titulaire chez l'émetteur (KYC carte). */
+export const CARD_HOLDER_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type CardHolderStatus = (typeof CARD_HOLDER_STATUSES)[number];
+export const CARD_HOLDER_STATUS_LABELS: Record<CardHolderStatus, string> = {
+  PENDING: 'Vérification en cours',
+  APPROVED: 'Identité vérifiée',
+  REJECTED: 'Identité refusée',
+};
+
+/** Pièce d'identité KinPay → type attendu par ZiiroPay. */
+export const CARD_HOLDER_ID_TYPES: Record<IdType, string> = {
+  VOTER_CARD: 'voters_card',
+  PASSPORT: 'passport',
+  DRIVER_LICENSE: 'drivers_license',
+};
+
+/** Situation professionnelle (valeur envoyée à ZiiroPay → libellé). */
+export const CARD_EMPLOYMENT_STATUSES = {
+  employed: 'Salarié',
+  self_employed: 'Indépendant / commerçant',
+  student: 'Étudiant',
+  unemployed: 'Sans emploi',
+  retired: 'Retraité',
+} as const;
+export type CardEmploymentStatus = keyof typeof CARD_EMPLOYMENT_STATUSES;
+
+/** Usage prévu de la carte (valeur envoyée à ZiiroPay → libellé). */
+export const CARD_ACCOUNT_PURPOSES = {
+  online_shopping: 'Achats en ligne',
+  subscriptions: 'Abonnements (streaming, logiciels…)',
+  travel: 'Voyages',
+  business_expenses: 'Dépenses professionnelles',
+  advertising: 'Publicité en ligne',
+  other: 'Autre',
+} as const;
+export type CardAccountPurpose = keyof typeof CARD_ACCOUNT_PURPOSES;
+
+/** Revenu annuel et volume mensuel prévu (tranches en dollars, valeur envoyée → libellé). */
+export const CARD_INCOME_RANGES = {
+  '0-5000': 'Moins de 5 000 $',
+  '5000-20000': '5 000 à 20 000 $',
+  '20000-50000': '20 000 à 50 000 $',
+  '50000+': 'Plus de 50 000 $',
+} as const;
+export type CardIncomeRange = keyof typeof CARD_INCOME_RANGES;
+export const CARD_MONTHLY_VOLUMES = {
+  '0-500': 'Moins de 500 $',
+  '500-2000': '500 à 2 000 $',
+  '2000-5000': '2 000 à 5 000 $',
+  '5000+': 'Plus de 5 000 $',
+} as const;
+export type CardMonthlyVolume = keyof typeof CARD_MONTHLY_VOLUMES;
+
+/**
+ * Coûts de l'émetteur (forfait ZiiroPay du porteur, 17/12/2026), affichés dans la console pour que
+ * les frais KinPay les couvrent : création 2,50 $ + 2 %, chargement 1,50 $ + 2 %.
+ */
+export const VIRTUAL_CARD_ISSUER_COSTS = {
+  issue: { fixed: '2.5', percent: '2' },
+  funding: { fixed: '1.5', percent: '2' },
+} as const;
+
+/** Réglages par défaut du service (console) : fermé, une carte à la fois, minimums en dollars. */
+export const DEFAULT_VIRTUAL_CARD_SETTINGS = {
+  enabled: false,
+  multipleCards: false,
+  minIssueAmount: '5',
+  minFundAmount: '5',
+} as const;
