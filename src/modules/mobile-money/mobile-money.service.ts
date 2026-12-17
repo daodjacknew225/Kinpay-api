@@ -994,8 +994,15 @@ async function submit(id: string, otp: string | null = null): Promise<void> {
     }
   } catch (err) {
     if (err instanceof partner.PartnerRejected) {
-      logger.warn({ operationId: id, code: err.code }, 'Opération mobile money refusée par SasPay');
-      await settle(id, { status: 'FAILED', reference: null, fee: null }, refusal(err, op.method));
+      logger.warn(
+        { operationId: id, code: err.code, status: err.httpStatus, detail: err.message },
+        'Opération mobile money refusée par SasPay',
+      );
+      await settle(
+        id,
+        { status: 'FAILED', reference: null, fee: null },
+        refusal(err, op.method, op.direction),
+      );
       return;
     }
     if (err instanceof partner.PartnerUnavailable) {
@@ -1011,14 +1018,25 @@ async function submit(id: string, otp: string | null = null): Promise<void> {
 }
 
 /** Motif d'échec lisible, sans détail technique superflu. */
-function refusal(err: partner.PartnerRejected, method: PartnerMethod): string {
+function refusal(
+  err: partner.PartnerRejected,
+  method: PartnerMethod,
+  direction: MobileMoneyDirection,
+): string {
   // Moyen non activé sur la boutique SasPay (ex. card_payments_disabled) : message pour le client
   if (/_payments?_disabled$/.test(err.code)) {
     return `Le paiement par ${PARTNER_METHOD_LABELS[method].toLowerCase()} n’est pas encore disponible. Essayez un autre moyen.`;
   }
+  // Envoi : solde SasPay du pays de destination vide ou trop bas (un solde par pays chez SasPay) ;
+  // SasPay répond alors insufficient_balance ou no_route_available (constaté le 17/12/2026)
+  if (
+    direction === 'WITHDRAWAL' &&
+    ['insufficient_balance', 'no_route_available'].includes(err.code)
+  ) {
+    return 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.';
+  }
   const known: Record<string, string> = {
-    // Solde SasPay du pays de destination vide ou trop bas (un solde par pays chez SasPay)
-    insufficient_balance: 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.',
+    insufficient_balance: 'Solde insuffisant chez le partenaire de paiement.',
     invalid_customer: 'Numéro refusé par l’opérateur.',
     invalid_method:
       'Ce réseau n’est pas ouvert pour le moment chez notre partenaire. Choisissez un autre réseau.',

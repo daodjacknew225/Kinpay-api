@@ -404,6 +404,28 @@ describe('Mobile money par SasPay (D45)', () => {
       failureReason: 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.',
     });
     expect(await balance({ accountId: grace.account.id })).toBe('50000');
+
+    // Même cas, réponse constatée en recette (solde Côte d'Ivoire vide) : no_route_available
+    partner.next = {
+      status: 422,
+      body: { success: false, error: { message: 'No route', code: 'no_route_available' } },
+    };
+    const route = await withdraw(grace.auth, '+243991234567');
+    expect(route.body).toMatchObject({
+      status: 'FAILED',
+      failureReason: 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.',
+    });
+    // À l'ajout d'argent, le même code reste « opérateur indisponible »
+    partner.next = {
+      status: 422,
+      body: { success: false, error: { message: 'No route', code: 'no_route_available' } },
+    };
+    const payin = await deposit(grace.auth, '+243991234567');
+    expect(payin.body).toMatchObject({
+      status: 'FAILED',
+      failureReason: 'Opérateur momentanément indisponible.',
+    });
+    expect(await balance({ accountId: grace.account.id })).toBe('50000');
     await ledgerBalanced(admin);
   });
 
