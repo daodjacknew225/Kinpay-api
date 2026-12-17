@@ -385,6 +385,28 @@ describe('Mobile money par SasPay (D45)', () => {
     expect(await balance({ accountId: grace.account.id })).toBe('50000');
   });
 
+  it('solde du partenaire insuffisant dans le pays : message clair, retrait remboursé', async () => {
+    const { auth: admin } = await loginAs('Super Admin');
+    const grace = await holder();
+    await credit(admin, grace.account.id, '50000');
+    partner.next = {
+      status: 422,
+      body: {
+        success: false,
+        error: { message: 'Solde disponible insuffisant.', code: 'insufficient_balance' },
+        code: 422,
+      },
+    };
+    const res = await withdraw(grace.auth, '+243991234567');
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      status: 'FAILED',
+      failureReason: 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.',
+    });
+    expect(await balance({ accountId: grace.account.id })).toBe('50000');
+    await ledgerBalanced(admin);
+  });
+
   it('partenaire injoignable : demande conservée puis renvoyée avec la même clé', async () => {
     const grace = await holder();
     partner.down = true;

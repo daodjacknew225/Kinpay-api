@@ -1017,7 +1017,8 @@ function refusal(err: partner.PartnerRejected, method: PartnerMethod): string {
     return `Le paiement par ${PARTNER_METHOD_LABELS[method].toLowerCase()} n’est pas encore disponible. Essayez un autre moyen.`;
   }
   const known: Record<string, string> = {
-    insufficient_balance: 'Solde insuffisant chez le partenaire de paiement.',
+    // Solde SasPay du pays de destination vide ou trop bas (un solde par pays chez SasPay)
+    insufficient_balance: 'Envoi momentanément indisponible vers ce pays. Réessayez plus tard.',
     invalid_customer: 'Numéro refusé par l’opérateur.',
     invalid_method:
       'Ce réseau n’est pas ouvert pour le moment chez notre partenaire. Choisissez un autre réseau.',
