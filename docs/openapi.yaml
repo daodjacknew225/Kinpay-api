@@ -7442,8 +7442,6 @@ components:
         - occupation
         - employmentStatus
         - accountPurpose
-        - annualSalary
-        - expectedMonthlyVolume
         - line1
         - city
         - state
@@ -7464,9 +7462,11 @@ components:
         annualSalary:
           type: string
           enum: ['0-5000', '5000-20000', '20000-50000', '50000+']
+          description: Facultatif (plus demandé au client) ; absent = tranche la plus basse
         expectedMonthlyVolume:
           type: string
           enum: ['0-500', '500-2000', '2000-5000', '5000+']
+          description: Facultatif (plus demandé au client) ; absent = tranche la plus basse
         line1:
           type: string
         city:

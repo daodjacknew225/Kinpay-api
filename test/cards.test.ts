@@ -217,8 +217,7 @@ const HOLDER = {
   occupation: 'Commerçante',
   employmentStatus: 'self_employed',
   accountPurpose: 'online_shopping',
-  annualSalary: '5000-20000',
-  expectedMonthlyVolume: '0-500',
+  // Revenu annuel et volume mensuel : plus demandés au client, tranche la plus basse par défaut
   line1: '12 avenue du Commerce, Gombe',
   city: 'Kinshasa',
   state: 'Kinshasa',
@@ -401,6 +400,8 @@ describe('Cartes virtuelles (D51)', () => {
     expect(kyc.query.get('country')).toBe('COD');
     expect(kyc.query.get('date_of_birth')).toBe('1994-05-12');
     expect(kyc.query.get('postal_code')).toBe('00000');
+    expect(kyc.query.get('annual_salary')).toBe('0-5000');
+    expect(kyc.query.get('expected_monthly_volume')).toBe('0-500');
     expect(kyc.query.get('mode')).toBe('sandbox');
     expect(kyc.query.has('id_front_image')).toBe(false);
     expect(kyc.body.get('id_front_image')).toBe(

@@ -40,8 +40,12 @@ export const cardHolderSchema = z.object({
   occupation: text('Profession', 100),
   employmentStatus: choice(CARD_EMPLOYMENT_STATUSES, 'Choisissez votre situation professionnelle.'),
   accountPurpose: choice(CARD_ACCOUNT_PURPOSES, 'Choisissez l’usage prévu de la carte.'),
-  annualSalary: choice(CARD_INCOME_RANGES, 'Choisissez votre revenu annuel.'),
-  expectedMonthlyVolume: choice(CARD_MONTHLY_VOLUMES, 'Choisissez le montant mensuel prévu.'),
+  // Plus demandés au client (choix du porteur, 22/12/2026) : tranche la plus basse par défaut
+  annualSalary: choice(CARD_INCOME_RANGES, 'Choisissez votre revenu annuel.').default('0-5000'),
+  expectedMonthlyVolume: choice(
+    CARD_MONTHLY_VOLUMES,
+    'Choisissez le montant mensuel prévu.',
+  ).default('0-500'),
   line1: text('Adresse', 255),
   city: text('Ville', 100),
   state: text('Province', 100),
