@@ -142,7 +142,8 @@ export const ERROR_MESSAGES = {
   VIRTUAL_CARD_HOLDER_REJECTED:
     'Votre identité a été refusée par l’émetteur des cartes. Vérifiez vos informations ou contactez le support.',
   VIRTUAL_CARD_ID_DOCUMENT_MISSING:
-    'Pièce d’identité introuvable : refaites votre vérification d’identité avant d’activer la carte.',
+    'Pièce d’identité validée introuvable pour votre compte : contactez le service client KinPay Cash.',
+  VIRTUAL_CARD_BIRTH_DATE_MISSING: 'Indiquez votre date de naissance pour activer la carte.',
   VIRTUAL_CARD_OPERATION_NOT_PENDING: 'Cette opération n’est plus en attente.',
   VIRTUAL_CARD_OWNER_MISMATCH:
     'Cette carte n’appartient pas à ce titulaire chez l’émetteur : vérifiez l’identifiant de la carte.',

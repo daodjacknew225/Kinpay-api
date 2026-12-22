@@ -463,8 +463,8 @@ async function kycInput(holder: CardHolder): Promise<ziiro.CardKycInput> {
   const account = await db.account.findUniqueOrThrow({ where: { id: holder.accountId } });
   const kyc = await approvedKyc(db, holder.accountId);
   const doc = kyc?.documents[0];
-  if (!kyc || !doc || !account.birthDate)
-    throw AppError.conflict('VIRTUAL_CARD_ID_DOCUMENT_MISSING');
+  if (!kyc || !doc) throw AppError.conflict('VIRTUAL_CARD_ID_DOCUMENT_MISSING');
+  if (!account.birthDate) throw AppError.conflict('VIRTUAL_CARD_BIRTH_DATE_MISSING');
   const image = await readFile(storagePath(doc.storageKey));
   return {
     firstName: account.firstName ?? '',
@@ -574,8 +574,19 @@ export async function requestCard(
       // Verrou du compte : deux demandes simultanées ne créent pas deux cartes
       await tx.$queryRaw`SELECT id FROM comptes WHERE id = ${accountId} FOR UPDATE`;
       const account = eligible(await tx.account.findUnique({ where: { id: accountId } }));
-      if (!account.birthDate || !(await approvedKyc(tx, accountId))) {
+      if (!(await approvedKyc(tx, accountId))) {
         throw AppError.conflict('VIRTUAL_CARD_ID_DOCUMENT_MISSING');
+      }
+      // Compte inscrit en ligne : date de naissance demandée à l'activation, puis gardée
+      const declaredBirthDate = !account.birthDate && input.birthDate ? input.birthDate : null;
+      if (!account.birthDate && !declaredBirthDate) {
+        throw AppError.conflict('VIRTUAL_CARD_BIRTH_DATE_MISSING');
+      }
+      if (declaredBirthDate) {
+        await tx.account.update({
+          where: { id: accountId },
+          data: { birthDate: new Date(`${declaredBirthDate}T00:00:00Z`) },
+        });
       }
       if (!s.multipleCards) {
         const live = await tx.virtualCard.count({
@@ -613,6 +624,7 @@ export async function requestCard(
           c.fee.isZero()
             ? 'Sans frais d’activation'
             : `Frais d’activation : ${money(c.fee, c.wallet)}`,
+          ...(declaredBirthDate ? [`Date de naissance déclarée : ${declaredBirthDate}`] : []),
         ].join(' · '),
         after: { cardId: card.id, operationId: created.id, transactionId: t?.id ?? null },
       });
@@ -1213,6 +1225,7 @@ export async function spaceCards(accountId: string): Promise<SpaceCardsDto> {
     testMaxAmount: cfg?.maxAmountUsd != null ? String(cfg.maxAmountUsd) : null,
     holder: holder ? holderDto(holder) : null,
     prefill: { email: account.email, line1: account.address, city: account.city },
+    birthDateRequired: !account.birthDate,
     // Cartes non créées : seulement les 7 derniers jours
     cards: cards
       .filter((c) => c.status !== 'FAILED' || Date.now() - c.createdAt.getTime() < 7 * 86_400_000)

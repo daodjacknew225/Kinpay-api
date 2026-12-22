@@ -8,6 +8,7 @@ import {
   VIRTUAL_CARD_STATUSES,
   VIRTUAL_CARD_WALLET_CURRENCIES,
 } from '../enums';
+import { birthDateSchema } from './accounts';
 import { emailSchema, pageSchema, pageSizeSchema } from './common';
 import { pinSchema } from './space';
 import { idempotencyKeySchema, ledgerAmountSchema } from './transactions';
@@ -69,6 +70,8 @@ const loadSchema = {
  */
 export const spaceCardRequestSchema = z.object({
   holder: cardHolderSchema,
+  /** Seulement si le compte n'a pas de date de naissance (inscription en ligne, D52). */
+  birthDate: birthDateSchema,
   currency: walletCurrencySchema,
   pin: pinSchema,
   idempotencyKey: idempotencyKeySchema,

@@ -1152,6 +1152,8 @@ export interface SpaceCardsDto {
   holder: CardHolderDto | null;
   /** Adresse du compte, pour préremplir le formulaire. */
   prefill: { email: string | null; line1: string | null; city: string | null };
+  /** Le compte n'a pas de date de naissance : demandée à l'activation. */
+  birthDateRequired: boolean;
   cards: VirtualCardDto[];
 }
 

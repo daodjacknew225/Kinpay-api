@@ -7630,6 +7630,7 @@ components:
         - testMaxAmount
         - holder
         - prefill
+        - birthDateRequired
         - cards
       properties:
         enabled:
@@ -7672,6 +7673,9 @@ components:
             city:
               type: string
               nullable: true
+        birthDateRequired:
+          type: boolean
+          description: Le compte n'a pas de date de naissance — demandée à l'activation
         cards:
           type: array
           items:
@@ -7682,6 +7686,12 @@ components:
       properties:
         holder:
           $ref: '#/components/schemas/CardHolderInput'
+        birthDate:
+          type: string
+          format: date
+          description: >-
+            Obligatoire si le compte n'a pas de date de naissance (VIRTUAL_CARD_BIRTH_DATE_MISSING) ;
+            enregistrée sur le compte
         currency:
           type: string
           enum: [USD, CDF]

@@ -225,7 +225,7 @@ const HOLDER = {
 };
 
 /** Client vérifié (niveau 2, pièce validée) connecté à son espace. */
-async function client(kycLevel = 2) {
+async function client(kycLevel = 2, birthDate: Date | null = new Date('1994-05-12')) {
   seq += 1;
   const account = await db.account.create({
     data: {
@@ -233,7 +233,7 @@ async function client(kycLevel = 2) {
       firstName: 'Grâce',
       lastName: 'Mbuyi',
       phone: `+24381${String(5000000 + seq).slice(-7)}`,
-      birthDate: new Date('1994-05-12'),
+      birthDate,
       address: '12 avenue du Commerce',
       city: 'Kinshasa',
       kycLevel,
@@ -442,6 +442,22 @@ describe('Cartes virtuelles (D51)', () => {
     expect(await auditCount({ action: 'VIRTUAL_CARD_REQUESTED' })).toBe(1);
     // Activation puis recharge
     expect(await auditCount({ action: 'VIRTUAL_CARD_OPERATION_SUCCEEDED' })).toBe(2);
+  });
+
+  it('compte inscrit en ligne : date de naissance demandée à l’activation, puis gardée', async () => {
+    const c = await client(2, null);
+    expect((await cards(c.auth)).birthDateRequired).toBe(true);
+    const missing = await activate(c.auth);
+    expect(missing.status).toBe(409);
+    expect(missing.body.error.code).toBe('VIRTUAL_CARD_BIRTH_DATE_MISSING');
+    const res = await activate(c.auth, { birthDate: '1994-05-12' });
+    expect(res.status).toBe(201);
+    expect((res.body as VirtualCardDto).status).toBe('ACTIVE');
+    const kyc = zp.calls.find((x) => x.path === 'bitvcard/cardkyc')!;
+    expect(kyc.query.get('date_of_birth')).toBe('1994-05-12');
+    expect((await cards(c.auth)).birthDateRequired).toBe(false);
+    const stored = await db.account.findUniqueOrThrow({ where: { id: c.account.id } });
+    expect(stored.birthDate?.toISOString().slice(0, 10)).toBe('1994-05-12');
   });
 
   it('une carte à la fois, sauf si la console autorise plusieurs cartes', async () => {
