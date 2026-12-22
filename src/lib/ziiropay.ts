@@ -84,17 +84,27 @@ function isObject(v: unknown): v is Json {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Message d'erreur lisible d'une réponse (message, error, errors…). */
+/** Détail par champ d'une erreur de validation (`errors: { champ: [messages] }`), ou null. */
+function fieldErrors(json: Json): string | null {
+  const errors = json['errors'];
+  if (!isObject(errors)) return null;
+  const parts = Object.entries(errors)
+    .map(([field, v]) => {
+      const text = Array.isArray(v) ? v.filter((x) => typeof x === 'string').join(' ') : v;
+      return typeof text === 'string' && text ? `${field} : ${text}` : null;
+    })
+    .filter((x): x is string => x !== null);
+  return parts.length ? parts.join(' ; ') : null;
+}
+
+/** Message d'erreur lisible d'une réponse (message, error, errors…), détail des champs compris. */
 function errorMessage(json: Json | null, status: number): string {
   if (!json) return `HTTP ${status}`;
   const m = json['message'] ?? json['error'] ?? json['msg'];
-  if (typeof m === 'string' && m) return m.slice(0, 300);
-  const errors = json['errors'];
-  if (isObject(errors)) {
-    const first = Object.values(errors)[0];
-    if (Array.isArray(first) && typeof first[0] === 'string') return first[0].slice(0, 300);
-  }
-  return `HTTP ${status}`;
+  const text = typeof m === 'string' && m ? m.trim().replace(/\.+$/, '') : null;
+  const detail = fieldErrors(json);
+  if (text && detail) return `${text} (${detail})`.slice(0, 300);
+  return (text ?? detail ?? `HTTP ${status}`).slice(0, 300);
 }
 
 async function call(

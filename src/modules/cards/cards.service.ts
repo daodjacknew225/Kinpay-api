@@ -797,7 +797,7 @@ export async function advanceIssue(opId: string): Promise<void> {
   if (holder.status === 'REJECTED') {
     await fail(
       op.id,
-      `Identité refusée par l’émetteur : ${holder.rejectionReason ?? 'motif non précisé'}.`,
+      `Identité refusée par l’émetteur : ${(holder.rejectionReason ?? 'motif non précisé').replace(/\.+$/, '')}.`,
     );
     return;
   }

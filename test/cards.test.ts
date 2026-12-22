@@ -533,6 +533,25 @@ describe('Cartes virtuelles (D51)', () => {
     expect(view.canRequest).toBe(true);
   });
 
+  it('dossier refusé pour un champ invalide : le détail de l’émetteur est gardé', async () => {
+    const c = await client();
+    zp.next = {
+      status: 422,
+      body: {
+        success: false,
+        message: 'Validation failed.',
+        errors: { annual_salary: ['The selected annual salary is invalid.'] },
+      },
+    };
+    const res = await activate(c.auth);
+    expect(res.status).toBe(201);
+    const card = res.body as VirtualCardDto;
+    expect(card.status).toBe('FAILED');
+    expect(card.statusReason).toBe(
+      'Identité refusée par l’émetteur : Validation failed (annual_salary : The selected annual salary is invalid.).',
+    );
+  });
+
   it('paie en francs au cours de vente KinPay du dollar', async () => {
     const c = await client();
     await db.exchangeRate.create({
