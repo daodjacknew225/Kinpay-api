@@ -62,6 +62,7 @@ export const ERROR_MESSAGES = {
   KYC_LEVEL_INVALID: 'Ce niveau ne peut pas être demandé pour ce compte.',
   KYC_DOCUMENTS_MISSING: 'Il manque des documents pour ce dossier.',
   KYC_DOCUMENT_INVALID: 'Document refusé : photo JPEG, PNG ou WebP de 3 Mo au plus.',
+  KYC_BIRTH_DATE_REQUIRED: 'Indiquez votre date de naissance.',
   WALLET_CURRENCY_INVALID:
     'Cette devise n’a pas de portefeuilles : choisissez une monnaie active (les cryptomonnaies viendront avec leur module).',
   AMOUNT_PRECISION: 'Trop de décimales pour cette devise.',

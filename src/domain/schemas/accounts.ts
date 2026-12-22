@@ -39,7 +39,7 @@ export const listAccountsQuerySchema = z.object({
 });
 export type ListAccountsQuery = z.infer<typeof listAccountsQuerySchema>;
 
-const birthDateSchema = z.preprocess(
+export const birthDateSchema = z.preprocess(
   (v) => (v === '' ? undefined : v),
   z.iso
     .date({ error: 'Date de naissance invalide (format AAAA-MM-JJ).' })

@@ -2720,6 +2720,52 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /me/kyc:
+    get:
+      tags:
+        - Espaces web
+      summary: Vérification d'identité du titulaire — niveau, pièces demandées, dernier dossier (D52)
+      responses:
+        '200':
+          description: État de la vérification (sans photos ni numéro complet)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceKyc'
+        '401':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - Espaces web
+      summary: Le titulaire dépose son dossier KYC, ou le complément demandé (D52) — photos en base64, 16 Mo au plus
+      description: >-
+        Mêmes règles que le dépôt par l'équipe (D36) : niveau au-dessus du sien pour un client (2
+        pour un agent ou un marchand), pièces recto, verso et selfie (RCCM pour un marchand), un seul
+        dossier en attente. Un complément ne fournit que les photos à remplacer. Date de naissance
+        obligatoire si le compte n'en a pas (KYC_BIRTH_DATE_REQUIRED), modifiable tant que le compte
+        est au niveau 0. Le dossier arrive dans la file « Validation KYC » de la console ; journal
+        « Dossier déposé par le titulaire ».
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceSubmitKycInput'
+      responses:
+        '201':
+          description: Dossier en attente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceKyc'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
   /me/transfers/preview:
     post:
       tags:
@@ -5864,6 +5910,95 @@ components:
               data:
                 type: string
                 description: Image en base64 (sans préfixe data:), 3 Mo au plus
+    SpaceSubmitKycInput:
+      allOf:
+        - $ref: '#/components/schemas/SubmitKycInput'
+        - type: object
+          properties:
+            birthDate:
+              type: string
+              format: date
+              description: Obligatoire si le compte n'a pas de date de naissance (AAAA-MM-JJ)
+    SpaceKycSubmission:
+      type: object
+      required:
+        - id
+        - status
+        - requestedLevel
+        - idType
+        - idTypeLabel
+        - idNumberMasked
+        - reason
+        - reasonLabel
+        - submittedAt
+        - reviewedAt
+        - documents
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/KycStatus'
+        requestedLevel:
+          type: integer
+        idType:
+          $ref: '#/components/schemas/IdType'
+        idTypeLabel:
+          type: string
+        idNumberMasked:
+          type: string
+        reason:
+          allOf:
+            - $ref: '#/components/schemas/KycReason'
+          nullable: true
+        reasonLabel:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        documents:
+          type: array
+          items:
+            type: object
+            required: [kind, label]
+            properties:
+              kind:
+                type: string
+                enum: [ID_FRONT, ID_BACK, SELFIE, RCCM]
+              label:
+                type: string
+    SpaceKyc:
+      type: object
+      required: [kycLevel, levels, requiredDocuments, birthDateRequired, canSubmit, submission]
+      properties:
+        kycLevel:
+          type: integer
+          enum: [0, 1, 2]
+        levels:
+          type: array
+          description: Niveaux qui peuvent être demandés (vide si le niveau maximal est atteint)
+          items:
+            type: integer
+            enum: [1, 2]
+        requiredDocuments:
+          type: array
+          items:
+            type: string
+            enum: [ID_FRONT, ID_BACK, SELFIE, RCCM]
+        birthDateRequired:
+          type: boolean
+        canSubmit:
+          type: boolean
+          description: Un dossier ou un complément peut être déposé maintenant
+        submission:
+          allOf:
+            - $ref: '#/components/schemas/SpaceKycSubmission'
+          nullable: true
     LedgerTransactionType:
       type: string
       enum: [DEPOSIT, WITHDRAWAL, AGENT_FUNDING, AGENT_DEFUNDING, ADJUSTMENT, REVERSAL, TRANSFER]

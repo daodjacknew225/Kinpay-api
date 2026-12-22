@@ -5,6 +5,7 @@ import { authRateLimits } from '../../middlewares/rate-limit';
 import * as mobileMoney from '../mobile-money/mobile-money.controller';
 import * as crypto from '../mobile-money/crypto.controller';
 import * as cards from '../cards/cards.controller';
+import * as kyc from '../kyc/kyc.controller';
 import * as space from './space.controller';
 
 /**
@@ -27,6 +28,10 @@ export function spaceRoutes(): Router {
   router.get('/wallets', authenticateAccount, space.wallets);
   router.get('/transactions', authenticateAccount, space.transactions);
   router.get('/transactions/:id', authenticateAccount, space.transaction);
+
+  // Vérification d'identité : dossier KYC déposé par le titulaire (D52), examiné dans la console
+  router.get('/kyc', authenticateAccount, kyc.spaceKyc);
+  router.post('/kyc', limit.session, authenticateAccount, kyc.spaceSubmit);
 
   // Espace client : envois entre clients et carnet de destinataires (C1)
   const client = [authenticateAccount, requireAccountType('CLIENT')];

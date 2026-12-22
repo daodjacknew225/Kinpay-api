@@ -2,8 +2,10 @@ import {
   approveKycSchema,
   decideKycSchema,
   listKycQuerySchema,
+  spaceSubmitKycSchema,
   submitKycSchema,
 } from '../../domain';
+import { AppError } from '../../lib/app-error';
 import type { Request, Response } from 'express';
 import { param, parse, requestContext } from '../../lib/request';
 import * as service from './kyc.service';
@@ -43,4 +45,22 @@ export async function requestInfo(req: Request, res: Response): Promise<void> {
 export async function submit(req: Request, res: Response): Promise<void> {
   const input = parse(submitKycSchema, req.body);
   res.status(201).json(await service.submit(param(req, 'id'), input, requestContext(req)));
+}
+
+// ── Espace web : vérification d'identité par le titulaire (D52) ──
+
+function accountId(req: Request): string {
+  if (!req.account) throw AppError.unauthorized();
+  return req.account.id;
+}
+
+/** GET /me/kyc */
+export async function spaceKyc(req: Request, res: Response): Promise<void> {
+  res.json(await service.spaceKyc(accountId(req)));
+}
+
+/** POST /me/kyc — dossier ou complément déposé par le titulaire. */
+export async function spaceSubmit(req: Request, res: Response): Promise<void> {
+  const input = parse(spaceSubmitKycSchema, req.body);
+  res.status(201).json(await service.spaceSubmit(accountId(req), input, requestContext(req)));
 }

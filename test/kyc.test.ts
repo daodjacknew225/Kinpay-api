@@ -1,6 +1,12 @@
-import type { KycQueueResponse, KycSubmissionDto } from '../src/domain';
+import type {
+  KycQueueResponse,
+  KycSubmissionDto,
+  SpaceKycDto,
+  SpaceLoginResponse,
+} from '../src/domain';
 import type { AccountType } from '@prisma/client';
 import request from 'supertest';
+import { hashPassword } from '../src/lib/crypto';
 import { disconnectPrisma } from '../src/lib/prisma';
 import { app, auditCount, db, loginAs, resetDb } from './helpers';
 
@@ -259,5 +265,125 @@ describe('Examen d’un dossier', () => {
   it('Finance ne voit pas la validation KYC', async () => {
     const { auth } = await loginAs('Finance');
     expect((await request(app).get('/api/admin/kyc').set(auth)).status).toBe(403);
+  });
+});
+
+describe('Dépôt par le titulaire depuis son espace (D52)', () => {
+  const PIN = '482915';
+  const DOSSIER = {
+    requestedLevel: 2,
+    idType: 'VOTER_CARD',
+    idNumber: '1234 5678 4821',
+    documents: CLIENT_DOCS,
+  };
+
+  /** Client inscrit en ligne (sans date de naissance), connecté à son espace. */
+  async function holder(kycLevel = 0, birthDate: Date | null = null) {
+    const a = await account('CLIENT', kycLevel);
+    await db.account.update({
+      where: { id: a.id },
+      data: { pinHash: await hashPassword(PIN), activatedAt: new Date(), birthDate },
+    });
+    const res = await request(app).post('/api/me/auth/login').send({ phone: a.phone, pin: PIN });
+    expect(res.status).toBe(200);
+    const auth = { Authorization: `Bearer ${(res.body as SpaceLoginResponse).accessToken}` };
+    return { account: a, auth };
+  }
+
+  it('dépose son dossier : date de naissance exigée puis enregistrée, dossier en attente dans la console', async () => {
+    const { account: a, auth } = await holder();
+    const view = (await request(app).get('/api/me/kyc').set(auth)).body as SpaceKycDto;
+    expect(view).toEqual({
+      kycLevel: 0,
+      levels: [1, 2],
+      requiredDocuments: ['ID_FRONT', 'ID_BACK', 'SELFIE'],
+      birthDateRequired: true,
+      canSubmit: true,
+      submission: null,
+    });
+
+    const noBirth = await request(app).post('/api/me/kyc').set(auth).send(DOSSIER);
+    expect(noBirth.status).toBe(400);
+    expect(noBirth.body.error.code).toBe('KYC_BIRTH_DATE_REQUIRED');
+
+    const res = await request(app)
+      .post('/api/me/kyc')
+      .set(auth)
+      .send({ ...DOSSIER, birthDate: '1994-05-12' });
+    expect(res.status).toBe(201);
+    const after = res.body as SpaceKycDto;
+    expect(after).toMatchObject({ birthDateRequired: false, canSubmit: false });
+    expect(after.submission).toMatchObject({
+      status: 'PENDING',
+      requestedLevel: 2,
+      idTypeLabel: "Carte d'électeur",
+      idNumberMasked: '•••• 4821',
+      reason: null,
+    });
+    expect(after.submission!.documents.map((d) => d.kind)).toEqual([
+      'ID_FRONT',
+      'ID_BACK',
+      'SELFIE',
+    ]);
+    // Jamais de photo ni de numéro complet dans l'espace
+    expect(JSON.stringify(after)).not.toContain('http');
+    expect(JSON.stringify(after)).not.toContain('12345678');
+    const stored = await db.account.findUniqueOrThrow({ where: { id: a.id } });
+    expect(stored.birthDate?.toISOString().slice(0, 10)).toBe('1994-05-12');
+
+    // Dossier en attente : pas de second dépôt
+    const again = await request(app)
+      .post('/api/me/kyc')
+      .set(auth)
+      .send({ ...DOSSIER, birthDate: '1994-05-12' });
+    expect(again.body.error.code).toBe('KYC_ALREADY_PENDING');
+
+    // Dans la console : file d'attente, journal « déposé par le titulaire » sans auteur
+    const { auth: admin } = await loginAs('Conformité');
+    const queue = (await request(app).get('/api/admin/kyc').set(admin)).body as KycQueueResponse;
+    expect(queue.items.map((i) => i.id)).toEqual([after.submission!.id]);
+    const detail = (await request(app).get(`/api/admin/kyc/${after.submission!.id}`).set(admin))
+      .body as KycSubmissionDto;
+    expect(detail.history[0]).toMatchObject({ action: 'KYC_SELF_SUBMITTED', author: null });
+    expect(detail.history[0]!.detail).toContain('Date de naissance déclarée : 1994-05-12');
+    expect(await auditCount({ action: 'KYC_SELF_SUBMITTED' })).toBe(1);
+  });
+
+  it('complément demandé : motif visible, seules les photos à remplacer sont envoyées', async () => {
+    const { auth } = await holder(1, new Date('1990-01-01'));
+    const first = await request(app).post('/api/me/kyc').set(auth).send(DOSSIER);
+    expect(first.status).toBe(201);
+    const id = (first.body as SpaceKycDto).submission!.id;
+    const { auth: admin } = await loginAs('Conformité');
+    await request(app)
+      .post(`/api/admin/kyc/${id}/request-info`)
+      .set(admin)
+      .send({ reason: 'SELFIE_MISMATCH' })
+      .expect(204);
+    const view = (await request(app).get('/api/me/kyc').set(auth)).body as SpaceKycDto;
+    expect(view).toMatchObject({ levels: [2], birthDateRequired: false, canSubmit: true });
+    expect(view.submission).toMatchObject({
+      status: 'INFO_REQUESTED',
+      reason: 'SELFIE_MISMATCH',
+      reasonLabel: 'Selfie non conforme',
+    });
+
+    const res = await request(app)
+      .post('/api/me/kyc')
+      .set(auth)
+      .send({ ...DOSSIER, documents: [doc('SELFIE')] });
+    expect(res.status).toBe(201);
+    expect((res.body as SpaceKycDto).submission).toMatchObject({ id, status: 'PENDING' });
+    expect(await auditCount({ action: 'KYC_SELF_RESUBMITTED' })).toBe(1);
+  });
+
+  it('niveau maximal atteint : plus de dépôt possible', async () => {
+    const { auth } = await holder(2, new Date('1990-01-01'));
+    const view = (await request(app).get('/api/me/kyc').set(auth)).body as SpaceKycDto;
+    expect(view).toMatchObject({ kycLevel: 2, levels: [], canSubmit: false });
+    const res = await request(app).post('/api/me/kyc').set(auth).send(DOSSIER);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('KYC_LEVEL_INVALID');
+    expect((await request(app).get('/api/me/kyc')).status).toBe(401);
   });
 });

@@ -8,6 +8,7 @@ import {
   KYC_REASONS,
   KYC_STATUSES,
 } from '../enums';
+import { birthDateSchema } from './accounts';
 import { pageSchema, pageSizeSchema } from './common';
 
 export const listKycQuerySchema = z.object({
@@ -66,3 +67,10 @@ export const submitKycSchema = z.object({
     }),
 });
 export type SubmitKycInput = z.infer<typeof submitKycSchema>;
+
+/**
+ * Espace web : dépôt par le titulaire lui-même (D52). Mêmes pièces que la console ; la date de
+ * naissance est demandée quand le compte n'en a pas (inscription en ligne).
+ */
+export const spaceSubmitKycSchema = submitKycSchema.extend({ birthDate: birthDateSchema });
+export type SpaceSubmitKycInput = z.infer<typeof spaceSubmitKycSchema>;

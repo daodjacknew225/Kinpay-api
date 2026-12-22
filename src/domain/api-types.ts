@@ -310,6 +310,39 @@ export interface AccountKycDto {
   documents: AccountKycDocumentDto[] | null;
 }
 
+/** Espace web : dernier dossier KYC du titulaire (D52), sans photos ni numéro complet. */
+export interface SpaceKycSubmissionDto {
+  id: string;
+  status: KycStatus;
+  requestedLevel: number;
+  idType: IdType;
+  idTypeLabel: string;
+  /** « •••• 4821 » */
+  idNumberMasked: string;
+  /** Motif d'un refus ou d'une demande de complément. */
+  reason: KycReason | null;
+  reasonLabel: string | null;
+  submittedAt: string;
+  reviewedAt: string | null;
+  /** Documents au dossier (types seulement). */
+  documents: { kind: KycDocumentKind; label: string }[];
+}
+
+/** GET /me/kyc — vérification d'identité du titulaire (D52). */
+export interface SpaceKycDto {
+  kycLevel: KycLevel;
+  /** Niveaux qui peuvent être demandés (vide : niveau maximal atteint). */
+  levels: (1 | 2)[];
+  /** Photos demandées pour ce type de compte. */
+  requiredDocuments: KycDocumentKind[];
+  /** Le compte n'a pas de date de naissance : à indiquer avec le dossier. */
+  birthDateRequired: boolean;
+  /** Un dossier ou un complément peut être déposé maintenant. */
+  canSubmit: boolean;
+  /** Dernier dossier déposé, ou null. */
+  submission: SpaceKycSubmissionDto | null;
+}
+
 /** GET /admin/accounts/:id */
 /** Un dossier KYC dans la fiche d'un compte (D37) ; le détail s'ouvre dans « Validation KYC ». */
 export interface AccountKycSubmissionDto {

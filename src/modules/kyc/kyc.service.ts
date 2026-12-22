@@ -25,6 +25,8 @@ import type {
   KycQueueResponse,
   KycSubmissionDto,
   ListKycQuery,
+  SpaceKycDto,
+  SpaceSubmitKycInput,
   SubmitKycInput,
 } from '../../domain';
 import type { Prisma } from '@prisma/client';
@@ -314,25 +316,40 @@ async function removeFiles(keys: string[]): Promise<void> {
   }
 }
 
+/** Niveaux qu'un compte peut demander : au-dessus du sien pour un client, 2 sinon (D7). */
+function requestableLevels(profile: KycProfile, kycLevel: number): (1 | 2)[] {
+  if (profile !== 'CLIENT') return kycLevel < 2 ? [2] : [];
+  return ([1, 2] as const).filter((l) => l > kycLevel);
+}
+
 /**
- * Dépose un dossier pour un compte (ex. au guichet). Un client demande le niveau 1 ou 2 (au-dessus
- * du sien) ; un agent ou un marchand, le niveau 2 (D7). Si un complément a été demandé, ce dépôt
- * complète le même dossier (les documents fournis remplacent les anciens) et le remet en attente.
+ * Dépose un dossier pour un compte : par l'équipe (ex. au guichet, D36) ou par le titulaire depuis
+ * son espace (D52). Un client demande le niveau 1 ou 2 (au-dessus du sien) ; un agent ou un
+ * marchand, le niveau 2 (D7). Si un complément a été demandé, ce dépôt complète le même dossier
+ * (les documents fournis remplacent les anciens) et le remet en attente.
  */
-export async function submit(
+async function deposit(
   accountId: string,
   input: SubmitKycInput,
   ctx: RequestContext,
-): Promise<KycSubmissionDto> {
+  holder?: { birthDate?: string },
+): Promise<string> {
   const db = prisma();
   const account = await db.account.findUnique({ where: { id: accountId } });
   if (!account) throw AppError.notFound();
   const profile = account.type as KycProfile;
-  const levelOk =
-    profile === 'CLIENT'
-      ? input.requestedLevel > account.kycLevel
-      : input.requestedLevel === 2 && account.kycLevel < 2;
-  if (!levelOk) throw AppError.badRequest('KYC_LEVEL_INVALID');
+  if (!requestableLevels(profile, account.kycLevel).includes(input.requestedLevel)) {
+    throw AppError.badRequest('KYC_LEVEL_INVALID');
+  }
+  // Titulaire : date de naissance obligatoire si le compte n'en a pas ; modifiable tant qu'aucun
+  // dossier n'a été validé (niveau 0)
+  const birthDate =
+    holder?.birthDate && (!account.birthDate || account.kycLevel === 0)
+      ? new Date(`${holder.birthDate}T00:00:00Z`)
+      : null;
+  if (holder && !account.birthDate && !birthDate) {
+    throw AppError.badRequest('KYC_BIRTH_DATE_REQUIRED');
+  }
 
   const open = await db.kycSubmission.findFirst({
     where: { accountId, status: { in: ['PENDING', 'INFO_REQUESTED'] } },
@@ -389,12 +406,24 @@ export async function submit(
           size: d.body.length,
         })),
       });
+      if (birthDate) await tx.account.update({ where: { id: accountId }, data: { birthDate } });
+      const action = holder
+        ? open
+          ? 'KYC_SELF_RESUBMITTED'
+          : 'KYC_SELF_SUBMITTED'
+        : open
+          ? 'KYC_RESUBMITTED'
+          : 'KYC_SUBMITTED';
       await recordAudit(tx, ctx, {
-        action: open ? 'KYC_RESUBMITTED' : 'KYC_SUBMITTED',
+        action,
         targetType: AUDIT_TARGET,
         targetId: submissionId,
         targetLabel: accountDisplayName(account),
-        detail: `${label} · ${docs.map((d) => KYC_DOCUMENT_KIND_LABELS[d.kind].toLowerCase()).join(', ')}`,
+        detail: [
+          label,
+          docs.map((d) => KYC_DOCUMENT_KIND_LABELS[d.kind].toLowerCase()).join(', '),
+          ...(birthDate ? [`Date de naissance déclarée : ${holder!.birthDate}`] : []),
+        ].join(' · '),
         after: { status: 'PENDING', requestedLevel: input.requestedLevel },
       });
     });
@@ -403,5 +432,66 @@ export async function submit(
     throw err;
   }
   await removeFiles(replaced.map((d) => d.storageKey));
-  return getSubmission(submissionId);
+  return submissionId;
+}
+
+/** Console : dépôt par l'équipe (D36). */
+export async function submit(
+  accountId: string,
+  input: SubmitKycInput,
+  ctx: RequestContext,
+): Promise<KycSubmissionDto> {
+  return getSubmission(await deposit(accountId, input, ctx));
+}
+
+// ── Espace web : dépôt par le titulaire (D52) ─────────────────
+
+/** Vérification d'identité vue par le titulaire : niveau, pièces demandées, dernier dossier. */
+export async function spaceKyc(accountId: string): Promise<SpaceKycDto> {
+  const db = prisma();
+  const account = await db.account.findUnique({ where: { id: accountId } });
+  if (!account) throw AppError.notFound();
+  const profile = account.type as KycProfile;
+  const last = await db.kycSubmission.findFirst({
+    where: { accountId },
+    orderBy: { createdAt: 'desc' },
+    include: { documents: { orderBy: { kind: 'asc' } } },
+  });
+  const levels = requestableLevels(profile, account.kycLevel);
+  return {
+    kycLevel: account.kycLevel as KycLevel,
+    levels,
+    requiredDocuments: [...KYC_REQUIRED_DOCUMENTS[profile]],
+    birthDateRequired: !account.birthDate,
+    canSubmit: levels.length > 0 && last?.status !== 'PENDING',
+    submission: last
+      ? {
+          id: last.id,
+          status: last.status,
+          requestedLevel: last.requestedLevel,
+          idType: last.idType,
+          idTypeLabel: ID_TYPE_LABELS[last.idType],
+          idNumberMasked: maskIdNumber(last.idLast4),
+          reason: last.reason,
+          reasonLabel: last.reason ? KYC_REASON_LABELS[last.reason] : null,
+          submittedAt: last.createdAt.toISOString(),
+          reviewedAt: last.reviewedAt?.toISOString() ?? null,
+          documents: last.documents.map((d) => ({
+            kind: d.kind,
+            label: KYC_DOCUMENT_KIND_LABELS[d.kind],
+          })),
+        }
+      : null,
+  };
+}
+
+/** Dépôt d'un dossier, ou d'un complément, par le titulaire depuis son espace. */
+export async function spaceSubmit(
+  accountId: string,
+  input: SpaceSubmitKycInput,
+  ctx: RequestContext,
+): Promise<SpaceKycDto> {
+  const { birthDate, ...dossier } = input;
+  await deposit(accountId, dossier, { ...ctx, adminId: null }, { birthDate });
+  return spaceKyc(accountId);
 }

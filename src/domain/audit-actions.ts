@@ -50,6 +50,8 @@ export const AUDIT_ACTIONS = {
   // KYC (sprint 2)
   KYC_SUBMITTED: { type: 'KYC', label: 'Dossier déposé' },
   KYC_RESUBMITTED: { type: 'KYC', label: 'Complément déposé' },
+  KYC_SELF_SUBMITTED: { type: 'KYC', label: 'Dossier déposé par le titulaire' },
+  KYC_SELF_RESUBMITTED: { type: 'KYC', label: 'Complément déposé par le titulaire' },
   KYC_APPROVED: { type: 'KYC', label: 'Dossier validé' },
   KYC_REJECTED: { type: 'KYC', label: 'Dossier refusé' },
   KYC_INFO_REQUESTED: { type: 'KYC', label: 'Complément demandé' },
