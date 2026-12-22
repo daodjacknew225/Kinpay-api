@@ -1109,8 +1109,7 @@ export interface SpaceCardsDto {
   /** Une nouvelle carte peut être demandée maintenant. */
   canRequest: boolean;
   multipleCards: boolean;
-  /** Minimums en dollars : premier chargement, recharge. */
-  minIssueAmount: string;
+  /** Recharge minimum en dollars. */
   minFundAmount: string;
   /** Devise des cartes (USD) et portefeuilles possibles (USD, CDF au cours KinPay). */
   currency: string;
@@ -1179,7 +1178,6 @@ export type VirtualCardListResponse = Paginated<AdminVirtualCardDto> & {
 export interface CardSettingsDto {
   enabled: boolean;
   multipleCards: boolean;
-  minIssueAmount: string;
   minFundAmount: string;
   /** Clé de l'émetteur présente dans le .env du serveur. */
   configured: boolean;

@@ -310,7 +310,14 @@ function activate(auth: Auth, body: Record<string, unknown> = {}) {
   return request(app)
     .post('/api/me/cards')
     .set(auth)
-    .send({ holder: HOLDER, amount: '10', pin: PIN, idempotencyKey: key(), ...body });
+    .send({ holder: HOLDER, pin: PIN, idempotencyKey: key(), ...body });
+}
+
+function fundCard(auth: Auth, cardId: string, body: Record<string, unknown> = {}) {
+  return request(app)
+    .post(`/api/me/cards/${cardId}/fund`)
+    .set(auth)
+    .send({ amount: '10', pin: PIN, idempotencyKey: key(), ...body });
 }
 
 async function cards(auth: Auth) {
@@ -319,7 +326,7 @@ async function cards(auth: Auth) {
   return res.body as SpaceCardsDto;
 }
 
-/** Client vérifié, 50 $ sur son compte, carte active chargée de 10 $. */
+/** Client vérifié, 50 $ sur son compte, carte activée (sans frais) puis chargée de 10 $. */
 async function withCard() {
   const c = await client();
   const a = await admin();
@@ -328,6 +335,9 @@ async function withCard() {
   expect(res.status).toBe(201);
   const card = res.body as VirtualCardDto;
   expect(card.status).toBe('ACTIVE');
+  const funded = await fundCard(c.auth, card.id);
+  expect(funded.status).toBe(201);
+  expect((funded.body as VirtualCardOperationDto).status).toBe('SUCCESS');
   return { ...c, admin: a, card };
 }
 
@@ -360,37 +370,45 @@ describe('Cartes virtuelles (D51)', () => {
     expect(res.body.error.code).toBe('VIRTUAL_CARD_KYC_REQUIRED');
   });
 
-  it('activation : identité vérifiée, carte créée, chargement et frais réservés sur le compte', async () => {
+  it('activation : identité vérifiée, carte créée vide, seuls les frais d’activation prélevés', async () => {
     const c = await client();
     const a = await admin();
     await credit(a, c.account.id, 'USD', '50');
     await setFee('VIRTUAL_CARD_ISSUE', '3');
     const quote = (
-      await request(app)
-        .get('/api/me/cards/quote')
-        .set(c.auth)
-        .query({ kind: 'ISSUE', amount: '10' })
+      await request(app).get('/api/me/cards/quote').set(c.auth).query({ kind: 'ISSUE' })
     ).body as CardQuoteDto;
     expect(quote).toMatchObject({
-      cardAmount: '10',
+      cardAmount: '0',
       currency: 'USD',
+      amount: '0',
       fee: '3',
-      accountAmount: '13',
+      accountAmount: '3',
     });
+    // Recharge : montant obligatoire
+    const noAmount = await request(app)
+      .get('/api/me/cards/quote')
+      .set(c.auth)
+      .query({ kind: 'FUND' });
+    expect(noAmount.status).toBe(400);
 
-    const res = await activate(c.auth);
+    const res = await activate(c.auth, { amount: '10' });
     expect(res.status).toBe(201);
     const card = res.body as VirtualCardDto;
     expect(card).toMatchObject({
       status: 'ACTIVE',
       last4: '3351',
       expiry: '04/2029',
-      balance: '10.00',
+      balance: '0.00',
     });
     expect(card.pendingOperation).toBeNull();
-    expect(await balance({ accountId: c.account.id })).toBe('37');
-    expect(await balance({ internalKind: 'CARD_ISSUER' })).toBe('10');
+    expect(await balance({ accountId: c.account.id })).toBe('47');
+    expect(await balance({ internalKind: 'CARD_ISSUER' })).toBe('0');
     expect(await balance({ internalKind: 'FEES' })).toBe('3');
+    const t = await db.ledgerTransaction.findFirstOrThrow({ where: { channel: 'VIRTUAL_CARD' } });
+    // Frais seuls : retrait du montant des frais (une transaction a toujours un montant positif)
+    expect({ amount: t.amount.toFixed(), fee: t.fee.toFixed() }).toEqual({ amount: '3', fee: '0' });
+    expect(t.reason).toBe('Activation de la carte virtuelle');
 
     // Dossier envoyé à ZiiroPay : pièce KinPay, téléphone sans « + », pays RDC, photo dans le corps
     const kyc = zp.calls.find((x) => x.path === 'bitvcard/cardkyc')!;
@@ -409,14 +427,21 @@ describe('Cartes virtuelles (D51)', () => {
     );
     const create = zp.calls.find((x) => x.path === 'bitvcard/create-nfc-card')!;
     expect(create.query.get('name')).toBe('Grace Mbuyi');
-    expect(create.query.get('amount')).toBe('10.00');
+    expect(create.query.get('amount')).toBe('0.00');
+
+    // Le client charge ensuite sa carte
+    expect((await fundCard(c.auth, card.id)).status).toBe(201);
+    expect(await balance({ accountId: c.account.id })).toBe('37');
+    expect(await balance({ internalKind: 'CARD_ISSUER' })).toBe('10');
+    expect([...zp.cards.values()][0]!.balance).toBe(10);
 
     // Jamais de numéro complet ni de CVV en base ni dans les réponses
     const rows = JSON.stringify(await db.virtualCard.findMany());
     expect(rows).not.toContain(NUMBER);
     expect(JSON.stringify(await cards(c.auth))).not.toContain(NUMBER);
     expect(await auditCount({ action: 'VIRTUAL_CARD_REQUESTED' })).toBe(1);
-    expect(await auditCount({ action: 'VIRTUAL_CARD_OPERATION_SUCCEEDED' })).toBe(1);
+    // Activation puis recharge
+    expect(await auditCount({ action: 'VIRTUAL_CARD_OPERATION_SUCCEEDED' })).toBe(2);
   });
 
   it('une carte à la fois, sauf si la console autorise plusieurs cartes', async () => {
@@ -432,19 +457,25 @@ describe('Cartes virtuelles (D51)', () => {
     expect(zp.calls.filter((x) => x.path === 'bitvcard/cardkyc')).toHaveLength(1);
   });
 
-  it('refuse un montant sous le minimum de la console, et le même envoi deux fois ne crée qu’une carte', async () => {
+  it('le même envoi deux fois ne crée qu’une carte ; recharge sous le minimum refusée', async () => {
     const c = await client();
     await credit(await admin(), c.account.id, 'USD', '50');
-    await setting('cards.min_issue', '20');
-    const low = await activate(c.auth);
+    const idempotencyKey = key();
+    const first = await activate(c.auth, { idempotencyKey });
+    const second = await activate(c.auth, { idempotencyKey });
+    expect(second.status).toBe(201);
+    const card = first.body as VirtualCardDto;
+    expect((second.body as VirtualCardDto).id).toBe(card.id);
+    expect(await db.virtualCard.count()).toBe(1);
+    // Grille « Activation » vide : rien n'est prélevé, aucune écriture
+    expect(await balance({ accountId: c.account.id })).toBe('50');
+    expect(await db.ledgerTransaction.count({ where: { channel: 'VIRTUAL_CARD' } })).toBe(0);
+
+    await setting('cards.min_fund', '20');
+    const low = await fundCard(c.auth, card.id);
     expect(low.status).toBe(400);
     expect(low.body.error.code).toBe('VIRTUAL_CARD_AMOUNT_TOO_LOW');
-    const idempotencyKey = key();
-    const first = await activate(c.auth, { amount: '25', idempotencyKey });
-    const second = await activate(c.auth, { amount: '25', idempotencyKey });
-    expect(second.status).toBe(201);
-    expect((second.body as VirtualCardDto).id).toBe((first.body as VirtualCardDto).id);
-    expect(await db.virtualCard.count()).toBe(1);
+    expect((await fundCard(c.auth, card.id, { amount: '25' })).status).toBe(201);
     expect(await balance({ accountId: c.account.id })).toBe('25');
   });
 
@@ -458,7 +489,7 @@ describe('Cartes virtuelles (D51)', () => {
     expect(pending.status).toBe('PENDING');
     expect(pending.pendingOperation).toMatchObject({ kind: 'ISSUE', status: 'PENDING' });
     expect((await cards(c.auth)).holder).toMatchObject({ status: 'PENDING', email: HOLDER.email });
-    expect(await balance({ accountId: c.account.id })).toBe('40');
+    expect(await balance({ accountId: c.account.id })).toBe('50');
 
     zp.kyc.get(HOLDER.email)!.status = 'approved';
     await db.virtualCardOperation.updateMany({ data: { lastCheckedAt: null } });
@@ -497,23 +528,32 @@ describe('Cartes virtuelles (D51)', () => {
       await request(app)
         .get('/api/me/cards/quote')
         .set(c.auth)
-        .query({ kind: 'ISSUE', amount: '10', currency: 'CDF' })
+        .query({ kind: 'ISSUE', currency: 'CDF' })
     ).body as CardQuoteDto;
     expect(quote).toMatchObject({
       currency: 'CDF',
-      amount: '29000',
+      amount: '0',
       fee: '1000',
-      accountAmount: '30000',
-      rate: '2900',
+      accountAmount: '1000',
     });
     const res = await activate(c.auth, { currency: 'CDF' });
     expect(res.status).toBe(201);
+    const card = res.body as VirtualCardDto;
+    expect(await balance({ accountId: c.account.id }, 'CDF')).toBe('99000');
+    expect(await balance({ internalKind: 'CARD_ISSUER' }, 'CDF')).toBe('0');
+
+    const fundQuote = (
+      await request(app)
+        .get('/api/me/cards/quote')
+        .set(c.auth)
+        .query({ kind: 'FUND', amount: '10', currency: 'CDF' })
+    ).body as CardQuoteDto;
+    expect(fundQuote).toMatchObject({ amount: '29000', fee: '0', rate: '2900' });
+    expect((await fundCard(c.auth, card.id, { currency: 'CDF' })).status).toBe(201);
     expect(await balance({ accountId: c.account.id }, 'CDF')).toBe('70000');
     expect(await balance({ internalKind: 'CARD_ISSUER' }, 'CDF')).toBe('29000');
     // Carte chargée de 10 $ quel que soit le portefeuille
-    expect(zp.calls.find((x) => x.path === 'bitvcard/create-nfc-card')!.query.get('amount')).toBe(
-      '10.00',
-    );
+    expect([...zp.cards.values()][0]!.balance).toBe(10);
   });
 
   it('recharge : réservée puis chargée ; refusée par l’émetteur → remboursée', async () => {
@@ -789,13 +829,10 @@ describe('Cartes virtuelles (D51)', () => {
     const res = await request(app)
       .put('/api/admin/settings/virtual-cards')
       .set(a)
-      .send({ enabled: true, multipleCards: true, minIssueAmount: '10', minFundAmount: '2' });
+      .send({ enabled: true, multipleCards: true, minFundAmount: '2' });
     expect(res.status).toBe(200);
-    expect(res.body as CardSettingsDto).toMatchObject({
-      multipleCards: true,
-      minIssueAmount: '10',
-      minFundAmount: '2',
-    });
+    expect(res.body as CardSettingsDto).toMatchObject({ multipleCards: true, minFundAmount: '2' });
+    expect(res.body).not.toHaveProperty('minIssueAmount');
     expect(await auditCount({ action: 'VIRTUAL_CARD_SETTINGS_UPDATED' })).toBe(1);
     const support = (await loginAs('Support')).auth;
     expect(

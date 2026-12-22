@@ -315,7 +315,7 @@ function toCard(d: Json, fallbackId?: string): ZiiroCard {
   };
 }
 
-/** Création d'une carte avec son premier chargement (USD), pour un titulaire vérifié. */
+/** Création d'une carte pour un titulaire vérifié ; montant chargé en USD (0 : carte vide). */
 export async function createCard(
   cfg: ZiiroConfig,
   input: { name: string; customerId: string; amount: string },

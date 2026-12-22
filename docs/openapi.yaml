@@ -3185,10 +3185,11 @@ paths:
         - Espaces web
       summary: Espace client — activer une carte virtuelle, confirmé par le PIN (D51)
       description: >-
-        KYC niveau 2 exigé. Le premier chargement (dollars) et les frais « Activation de carte
-        virtuelle » sont réservés tout de suite sur le portefeuille choisi (USD, ou CDF au cours de
-        vente KinPay du dollar). L'émetteur vérifie l'identité, puis crée la carte ; refus →
-        remboursement automatique. Une carte à la fois, sauf option de la console.
+        KYC niveau 2 exigé. Seuls les frais « Activation de carte virtuelle » sont prélevés tout de
+        suite sur le portefeuille choisi (USD, ou CDF au cours de vente KinPay du dollar) ; la
+        carte est créée vide et le client la charge ensuite (recharge). L'émetteur vérifie
+        l'identité, puis crée la carte ; refus → remboursement automatique des frais. Une carte à
+        la fois, sauf option de la console.
       requestBody:
         required: true
         content:
@@ -3203,7 +3204,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VirtualCard'
         '400':
-          description: Montant sous le minimum (VIRTUAL_CARD_AMOUNT_TOO_LOW), PIN erroné
+          description: Données invalides, PIN erroné
           content:
             application/json:
               schema:
@@ -3235,8 +3236,10 @@ paths:
             $ref: '#/components/schemas/VirtualCardOperationKind'
         - name: amount
           in: query
-          required: true
-          description: Montant de la carte, en dollars
+          required: false
+          description: >-
+            Montant de la carte, en dollars ; obligatoire pour FUND et UNLOAD, ignoré pour ISSUE
+            (activation : frais seuls)
           schema:
             $ref: '#/components/schemas/Decimal'
         - name: currency
@@ -7267,7 +7270,7 @@ components:
     VirtualCardOperationKind:
       type: string
       enum: [ISSUE, FUND, UNLOAD]
-      description: Création avec premier chargement, recharge, retrait vers le portefeuille
+      description: Création (frais d'activation seuls), recharge, retrait vers le portefeuille
     CardHolderStatus:
       type: string
       enum: [PENDING, APPROVED, REJECTED]
@@ -7486,7 +7489,6 @@ components:
         - requiredKycLevel
         - canRequest
         - multipleCards
-        - minIssueAmount
         - minFundAmount
         - currency
         - walletCurrencies
@@ -7507,8 +7509,6 @@ components:
           type: boolean
         multipleCards:
           type: boolean
-        minIssueAmount:
-          $ref: '#/components/schemas/Decimal'
         minFundAmount:
           $ref: '#/components/schemas/Decimal'
         currency:
@@ -7543,16 +7543,15 @@ components:
             $ref: '#/components/schemas/VirtualCard'
     SpaceCardRequestInput:
       type: object
-      required: [holder, amount, pin, idempotencyKey]
+      required: [holder, pin, idempotencyKey]
       properties:
         holder:
           $ref: '#/components/schemas/CardHolderInput'
-        amount:
-          $ref: '#/components/schemas/LedgerAmount'
         currency:
           type: string
           enum: [USD, CDF]
           default: USD
+          description: Portefeuille qui paie les frais d'activation
         pin:
           type: string
         idempotencyKey:
@@ -7734,14 +7733,12 @@ components:
           description: Création réussie chez l'émetteur sans réponse — identifiant de la carte
     CardSettingsInput:
       type: object
-      required: [enabled, multipleCards, minIssueAmount, minFundAmount]
+      required: [enabled, multipleCards, minFundAmount]
       properties:
         enabled:
           type: boolean
         multipleCards:
           type: boolean
-        minIssueAmount:
-          $ref: '#/components/schemas/LedgerAmount'
         minFundAmount:
           $ref: '#/components/schemas/LedgerAmount'
     CardSettings:
@@ -7749,7 +7746,6 @@ components:
       required:
         - enabled
         - multipleCards
-        - minIssueAmount
         - minFundAmount
         - configured
         - sandbox
@@ -7763,8 +7759,6 @@ components:
           type: boolean
         multipleCards:
           type: boolean
-        minIssueAmount:
-          $ref: '#/components/schemas/Decimal'
         minFundAmount:
           $ref: '#/components/schemas/Decimal'
         configured:

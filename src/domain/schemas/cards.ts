@@ -63,10 +63,13 @@ const loadSchema = {
   currency: walletCurrencySchema,
 };
 
-/** Espace client : activer une carte (vérification d'identité de l'émetteur et premier chargement). */
+/**
+ * Espace client : activer une carte (vérification d'identité de l'émetteur). Seuls les frais
+ * d'activation sont prélevés sur le portefeuille choisi ; la carte est chargée ensuite (recharge).
+ */
 export const spaceCardRequestSchema = z.object({
   holder: cardHolderSchema,
-  ...loadSchema,
+  currency: walletCurrencySchema,
   pin: pinSchema,
   idempotencyKey: idempotencyKeySchema,
 });
@@ -83,7 +86,9 @@ export type SpaceCardMoveInput = z.infer<typeof spaceCardMoveSchema>;
 /** Montants affichés avant la confirmation. */
 export const cardQuoteQuerySchema = z.object({
   kind: z.enum(VIRTUAL_CARD_OPERATION_KINDS),
-  ...loadSchema,
+  /** Sans objet pour l'activation (frais seuls) ; obligatoire pour une recharge ou un retrait. */
+  amount: ledgerAmountSchema.optional(),
+  currency: walletCurrencySchema,
 });
 export type CardQuoteQuery = z.infer<typeof cardQuoteQuerySchema>;
 
@@ -123,7 +128,6 @@ export type ListCardsQuery = z.infer<typeof listCardsQuerySchema>;
 export const cardSettingsSchema = z.object({
   enabled: z.boolean(),
   multipleCards: z.boolean(),
-  minIssueAmount: ledgerAmountSchema,
   minFundAmount: ledgerAmountSchema,
 });
 export type CardSettingsInput = z.infer<typeof cardSettingsSchema>;

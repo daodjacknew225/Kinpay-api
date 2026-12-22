@@ -2,9 +2,9 @@
  * Cartes virtuelles Visa en dollars par l'émetteur ZiiroPay (D51).
  *
  * - Activer : le client (KYC KinPay niveau 2) complète les informations demandées par l'émetteur ;
- *   le premier chargement et les frais « Activation » sont réservés tout de suite sur son
- *   portefeuille (dollars, ou francs au cours KinPay). L'émetteur vérifie ensuite son identité
- *   (suivie chaque minute), puis la carte est créée. Refus → remboursement automatique.
+ *   seuls les frais « Activation » sont prélevés tout de suite sur son portefeuille (dollars, ou
+ *   francs au cours KinPay). L'émetteur vérifie ensuite son identité (suivie chaque minute), puis
+ *   la carte est créée vide. Refus → remboursement automatique. Le client la charge ensuite.
  * - Recharger : réservé tout de suite (montant + frais « Recharge »), puis chargé sur la carte.
  * - Retirer : le solde de la carte revient sur le portefeuille choisi, crédité à la confirmation.
  * - Écritures : compte − (contre-valeur + frais), « Fonds cartes » + contre-valeur, frais + frais ;
@@ -104,14 +104,12 @@ type OpRow = CardRow['operations'][number];
 const KEYS = {
   enabled: 'cards.enabled',
   multipleCards: 'cards.multiple',
-  minIssueAmount: 'cards.min_issue',
   minFundAmount: 'cards.min_fund',
 } as const;
 
 interface Settings {
   enabled: boolean;
   multipleCards: boolean;
-  minIssueAmount: string;
   minFundAmount: string;
 }
 
@@ -124,7 +122,6 @@ async function settings(): Promise<Settings> {
   return {
     enabled: flag(KEYS.enabled, DEFAULT_VIRTUAL_CARD_SETTINGS.enabled),
     multipleCards: flag(KEYS.multipleCards, DEFAULT_VIRTUAL_CARD_SETTINGS.multipleCards),
-    minIssueAmount: get(KEYS.minIssueAmount) ?? DEFAULT_VIRTUAL_CARD_SETTINGS.minIssueAmount,
     minFundAmount: get(KEYS.minFundAmount) ?? DEFAULT_VIRTUAL_CARD_SETTINGS.minFundAmount,
   };
 }
@@ -186,7 +183,6 @@ export async function updateCardSettings(
   const after: Settings = {
     enabled: input.enabled,
     multipleCards: input.multipleCards,
-    minIssueAmount: new Prisma.Decimal(input.minIssueAmount).toFixed(),
     minFundAmount: new Prisma.Decimal(input.minFundAmount).toFixed(),
   };
   await prisma().$transaction(async (tx) => {
@@ -206,7 +202,7 @@ export async function updateCardSettings(
       detail: [
         after.enabled ? 'Service ouvert' : 'Service fermé',
         after.multipleCards ? 'Plusieurs cartes par client' : 'Une carte à la fois',
-        `Minimums : ${after.minIssueAmount} $ (activation), ${after.minFundAmount} $ (recharge)`,
+        `Recharge minimum : ${after.minFundAmount} $`,
       ].join(' · '),
       before: { ...before },
       after: { ...after },
@@ -237,7 +233,7 @@ async function cardAmountOf(
 ): Promise<Prisma.Decimal> {
   const usd = await operationCurrency(tx, VIRTUAL_CARD_CURRENCY);
   const amount = toAmount(value, usd.decimals);
-  const min = kind === 'ISSUE' ? s.minIssueAmount : kind === 'FUND' ? s.minFundAmount : null;
+  const min = kind === 'FUND' ? s.minFundAmount : null;
   if (min && amount.lessThan(min)) throw AppError.badRequest('VIRTUAL_CARD_AMOUNT_TOO_LOW');
   if (kind !== 'UNLOAD' && cfg.maxAmountUsd != null && amount.greaterThan(cfg.maxAmountUsd)) {
     throw AppError.conflict('MOBILE_MONEY_TEST_RESTRICTED');
@@ -280,7 +276,10 @@ async function convert(
     amount = cardAmount
       .times(rate)
       .toDecimalPlaces(wallet.decimals, load ? Prisma.Decimal.ROUND_UP : Prisma.Decimal.ROUND_DOWN);
-    if (!amount.greaterThan(0)) throw AppError.badRequest('MOBILE_MONEY_AMOUNT_TOO_SMALL');
+    // Activation : rien n'est chargé sur la carte, seuls les frais sont prélevés
+    if (!amount.greaterThan(0) && !cardAmount.isZero()) {
+      throw AppError.badRequest('MOBILE_MONEY_AMOUNT_TOO_SMALL');
+    }
   }
   const fee =
     kind === 'UNLOAD' ? ZERO : await operationFee(tx, FEE_OPERATION[kind], wallet, amount);
@@ -291,7 +290,11 @@ export async function cardQuote(accountId: string, q: CardQuoteQuery): Promise<C
   const { cfg, s } = await openConfig();
   const db = prisma();
   eligible(await db.account.findUnique({ where: { id: accountId } }));
-  const cardAmount = await cardAmountOf(db, q.amount, q.kind, s, cfg);
+  let cardAmount = ZERO;
+  if (q.kind !== 'ISSUE') {
+    if (q.amount == null) throw AppError.badRequest('VALIDATION_ERROR');
+    cardAmount = await cardAmountOf(db, q.amount, q.kind, s, cfg);
+  }
   const c = await convert(db, q.kind, q.currency, cardAmount);
   return {
     kind: q.kind,
@@ -345,7 +348,11 @@ async function existingOperation(
   return op;
 }
 
-/** Réserve un chargement : compte − (contre-valeur + frais), « Fonds cartes » +, frais +. */
+/**
+ * Réserve un chargement : compte − (contre-valeur + frais), « Fonds cartes » +, frais +.
+ * Activation (rien à charger) : compte − frais, frais + frais, enregistrée comme un retrait du
+ * montant des frais (une transaction a toujours un montant positif) ; sans frais, aucune écriture.
+ */
 async function reserveLoad(
   tx: Tx,
   account: Account,
@@ -354,19 +361,25 @@ async function reserveLoad(
   reason: string,
   ctx: RequestContext,
 ) {
+  if (c.amount.isZero() && c.fee.isZero()) return null;
+  const feeOnly = c.amount.isZero();
+  const amount = feeOnly ? c.fee : c.amount;
+  const fee = feeOnly ? ZERO : c.fee;
   const wallet = await ensureWallet(tx, { accountId: account.id }, c.wallet.code);
-  const issuer = await ensureWallet(tx, { internalKind: 'CARD_ISSUER' }, c.wallet.code);
   const check = await kycLimits(tx, account, {
     currency: c.wallet.code,
-    amount: c.amount,
+    amount,
     walletId: wallet,
     initiated: true,
     credited: false,
   });
-  const legs = [
-    { walletId: wallet, amount: c.amount.plus(c.fee).negated() },
-    { walletId: issuer, amount: c.amount },
-  ];
+  const legs = [{ walletId: wallet, amount: c.amount.plus(c.fee).negated() }];
+  if (!c.amount.isZero()) {
+    legs.push({
+      walletId: await ensureWallet(tx, { internalKind: 'CARD_ISSUER' }, c.wallet.code),
+      amount: c.amount,
+    });
+  }
   if (!c.fee.isZero()) {
     legs.push({
       walletId: await ensureWallet(tx, { internalKind: 'FEES' }, c.wallet.code),
@@ -376,8 +389,8 @@ async function reserveLoad(
   const t = await postTransaction(tx, {
     type: 'WITHDRAWAL',
     currency: c.wallet.code,
-    amount: c.amount,
-    fee: c.fee,
+    amount,
+    fee,
     accountId: account.id,
     channel: 'VIRTUAL_CARD',
     reason,
@@ -537,15 +550,18 @@ async function progressHolder(cfg: ZiiroConfig, holder: CardHolder): Promise<Car
 
 // ── Demandes ───────────────────────────────────────────────────
 
-/** Activer une carte : informations du titulaire, premier chargement réservé tout de suite. */
+/**
+ * Activer une carte : informations du titulaire, frais d'activation prélevés tout de suite. La
+ * carte est créée vide chez l'émetteur ; le client la charge ensuite (recharge).
+ */
 export async function requestCard(
   accountId: string,
   input: Omit<SpaceCardRequestInput, 'pin'>,
   ctx: RequestContext,
 ): Promise<VirtualCardDto> {
-  const { cfg, s } = await openConfig();
+  const { s } = await openConfig();
   const db = prisma();
-  const cardAmount = await cardAmountOf(db, input.amount, 'ISSUE', s, cfg);
+  const cardAmount = ZERO;
   const already = await existingOperation(input.idempotencyKey, {
     accountId,
     kind: 'ISSUE',
@@ -593,14 +609,12 @@ export async function requestCard(
         targetId: account.id,
         targetLabel: accountDisplayName(account),
         detail: [
-          reference(t),
-          `Premier chargement : ${usd(cardAmount)}`,
-          ...(c.wallet.code !== VIRTUAL_CARD_CURRENCY
-            ? [`Débité : ${money(c.amount, c.wallet)}`]
-            : []),
-          ...(c.fee.isZero() ? [] : [`Frais : ${money(c.fee, c.wallet)}`]),
+          ...(t ? [reference(t)] : []),
+          c.fee.isZero()
+            ? 'Sans frais d’activation'
+            : `Frais d’activation : ${money(c.fee, c.wallet)}`,
         ].join(' · '),
-        after: { cardId: card.id, operationId: created.id, transactionId: t.id },
+        after: { cardId: card.id, operationId: created.id, transactionId: t?.id ?? null },
       });
       return created;
     }),
@@ -647,14 +661,15 @@ export async function requestFunding(
           createdById: ctx.adminId,
         },
       });
-      const t = await reserveLoad(
+      // Recharge : montant toujours positif, donc une écriture
+      const t = (await reserveLoad(
         tx,
         account,
         created,
         c,
         `Recharge de la ${cardLabel(card)}`,
         ctx,
-      );
+      ))!;
       await recordAudit(tx, ctx, {
         action: 'VIRTUAL_CARD_FUNDING_REQUESTED',
         targetType: 'ACCOUNT',
@@ -1190,7 +1205,6 @@ export async function spaceCards(accountId: string): Promise<SpaceCardsDto> {
     requiredKycLevel: VIRTUAL_CARD_MIN_KYC_LEVEL,
     canRequest: enabled && kycOk && account.status === 'ACTIVE' && (s.multipleCards || live === 0),
     multipleCards: s.multipleCards,
-    minIssueAmount: s.minIssueAmount,
     minFundAmount: s.minFundAmount,
     currency: VIRTUAL_CARD_CURRENCY,
     walletCurrencies: VIRTUAL_CARD_WALLET_CURRENCIES.filter((c) =>

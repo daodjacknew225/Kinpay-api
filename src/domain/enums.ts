@@ -797,7 +797,7 @@ export const VIRTUAL_CARD_STATUS_LABELS: Record<VirtualCardStatus, string> = {
   FAILED: 'Non créée',
 };
 
-/** Opération sur une carte : création (premier chargement), recharge, retrait vers le portefeuille. */
+/** Opération sur une carte : création (frais d'activation seuls), recharge, retrait vers le portefeuille. */
 export const VIRTUAL_CARD_OPERATION_KINDS = ['ISSUE', 'FUND', 'UNLOAD'] as const;
 export type VirtualCardOperationKind = (typeof VIRTUAL_CARD_OPERATION_KINDS)[number];
 export const VIRTUAL_CARD_OPERATION_LABELS: Record<VirtualCardOperationKind, string> = {
@@ -868,10 +868,9 @@ export const VIRTUAL_CARD_ISSUER_COSTS = {
   funding: { fixed: '1.5', percent: '2' },
 } as const;
 
-/** Réglages par défaut du service (console) : fermé, une carte à la fois, minimums en dollars. */
+/** Réglages par défaut du service (console) : fermé, une carte à la fois, recharge minimum en dollars. */
 export const DEFAULT_VIRTUAL_CARD_SETTINGS = {
   enabled: false,
   multipleCards: false,
-  minIssueAmount: '5',
   minFundAmount: '5',
 } as const;
