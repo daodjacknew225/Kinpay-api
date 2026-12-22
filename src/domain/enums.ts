@@ -346,7 +346,7 @@ export const INTERNAL_WALLET_LABELS: Record<InternalWalletKind, string> = {
   COMMISSIONS: 'Commissions versées',
   ADJUSTMENTS: 'Ajustements',
   PAYMENT_PARTNER: 'Fonds chez le partenaire (SasPay)',
-  CARD_ISSUER: 'Fonds cartes (ZiiroPay)',
+  CARD_ISSUER: 'Fonds cartes virtuelles',
 };
 
 /** Sens d'un ajustement : crédit (le solde augmente) ou débit. */
