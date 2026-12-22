@@ -1168,7 +1168,12 @@ export interface AdminVirtualCardDto extends VirtualCardDto {
   operations: AdminVirtualCardOperationDto[];
 }
 
-export type VirtualCardListResponse = Paginated<AdminVirtualCardDto>;
+export type VirtualCardListResponse = Paginated<AdminVirtualCardDto> & {
+  /** Cartes par statut (filtre « compte » appliqué, pas celui du statut), pour les filtres. */
+  counts: Record<VirtualCardStatus, number>;
+  /** Cartes ayant une opération en attente (« À régulariser »). */
+  toResolve: number;
+};
 
 /** Console : réglages et état du service. */
 export interface CardSettingsDto {

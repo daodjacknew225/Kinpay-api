@@ -760,6 +760,14 @@ describe('Cartes virtuelles (D51)', () => {
       .set(a)
       .query({ status: 'TERMINATED' });
     expect(list.body.total).toBe(1);
+    expect(list.body.counts).toEqual({
+      PENDING: 0,
+      ACTIVE: 0,
+      FROZEN: 0,
+      TERMINATED: 1,
+      FAILED: 0,
+    });
+    expect(list.body.toResolve).toBe(0);
   });
 
   it('console : réglages modifiés et journalisés, solde principal ZiiroPay affiché', async () => {

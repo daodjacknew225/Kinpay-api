@@ -7680,7 +7680,7 @@ components:
                 $ref: '#/components/schemas/AdminVirtualCardOperation'
     VirtualCardList:
       type: object
-      required: [items, total, page, pageSize]
+      required: [items, total, page, pageSize, counts, toResolve]
       properties:
         items:
           type: array
@@ -7692,6 +7692,24 @@ components:
           type: integer
         pageSize:
           type: integer
+        counts:
+          type: object
+          description: Cartes par statut (filtre du compte appliqué, pas celui du statut)
+          required: [PENDING, ACTIVE, FROZEN, TERMINATED, FAILED]
+          properties:
+            PENDING:
+              type: integer
+            ACTIVE:
+              type: integer
+            FROZEN:
+              type: integer
+            TERMINATED:
+              type: integer
+            FAILED:
+              type: integer
+        toResolve:
+          type: integer
+          description: Cartes ayant une opération en attente (« À régulariser »)
     AdminCardActionInput:
       type: object
       required: [reason]

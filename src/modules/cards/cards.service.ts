@@ -30,6 +30,7 @@ import {
   VIRTUAL_CARD_ISSUER_COSTS,
   VIRTUAL_CARD_MIN_KYC_LEVEL,
   VIRTUAL_CARD_OPERATION_LABELS,
+  VIRTUAL_CARD_STATUSES,
   VIRTUAL_CARD_WALLET_CURRENCIES,
   accountDisplayName,
   formatMoney,
@@ -55,6 +56,7 @@ import type {
   VirtualCardDto,
   VirtualCardListResponse,
   VirtualCardOperationDto,
+  VirtualCardStatus,
 } from '../../domain';
 import { AppError } from '../../lib/app-error';
 import { decrypt } from '../../lib/crypto';
@@ -1517,7 +1519,8 @@ export async function listCards(q: ListCardsQuery): Promise<VirtualCardListRespo
     ...(q.pending ? { operations: { some: { status: 'PENDING' } } } : {}),
   };
   const db = prisma();
-  const [total, rows] = await Promise.all([
+  const scope: Prisma.VirtualCardWhereInput = q.accountId ? { accountId: q.accountId } : {};
+  const [total, rows, groups, toResolve] = await Promise.all([
     db.virtualCard.count({ where }),
     db.virtualCard.findMany({
       where,
@@ -1526,8 +1529,22 @@ export async function listCards(q: ListCardsQuery): Promise<VirtualCardListRespo
       skip: (q.page - 1) * q.pageSize,
       take: q.pageSize,
     }),
+    db.virtualCard.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
+    db.virtualCard.count({ where: { ...scope, operations: { some: { status: 'PENDING' } } } }),
   ]);
-  return { items: await adminDtos(rows), total, page: q.page, pageSize: q.pageSize };
+  const counts = Object.fromEntries(VIRTUAL_CARD_STATUSES.map((s) => [s, 0])) as Record<
+    VirtualCardStatus,
+    number
+  >;
+  for (const g of groups) counts[g.status] = g._count._all;
+  return {
+    items: await adminDtos(rows),
+    total,
+    page: q.page,
+    pageSize: q.pageSize,
+    counts,
+    toResolve,
+  };
 }
 
 export async function adminCardDetail(id: string): Promise<AdminVirtualCardDto> {
