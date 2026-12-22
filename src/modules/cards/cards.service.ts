@@ -485,9 +485,17 @@ async function kycInput(holder: CardHolder): Promise<ziiro.CardKycInput> {
     occupation: occupationCode(holder.occupation),
     employmentStatus: holder.employmentStatus,
     accountPurpose: holder.accountPurpose,
-    annualSalary: holder.annualSalary,
-    expectedMonthlyVolume: holder.expectedMonthlyVolume,
+    annualSalary: trancheAmount(holder.annualSalary),
+    expectedMonthlyVolume: trancheAmount(holder.expectedMonthlyVolume),
   };
+}
+
+/**
+ * L'émetteur attend un nombre (dollars) pour le revenu annuel et le volume mensuel : borne haute
+ * de la tranche (« 0-5000 » → 5000), ou borne basse de la dernière (« 50000+ » → 50000).
+ */
+function trancheAmount(range: string): string {
+  return range.split('-').pop()!.replace('+', '');
 }
 
 async function saveKyc(holder: CardHolder, k: ziiro.ZiiroKyc, submitted: boolean) {

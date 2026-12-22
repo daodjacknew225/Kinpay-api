@@ -418,8 +418,9 @@ describe('Cartes virtuelles (D51)', () => {
     expect(kyc.query.get('country')).toBe('COD');
     expect(kyc.query.get('date_of_birth')).toBe('1994-05-12');
     expect(kyc.query.get('postal_code')).toBe('00000');
-    expect(kyc.query.get('annual_salary')).toBe('0-5000');
-    expect(kyc.query.get('expected_monthly_volume')).toBe('0-500');
+    // Nombres attendus par l'émetteur : borne haute de la tranche la plus basse
+    expect(kyc.query.get('annual_salary')).toBe('5000');
+    expect(kyc.query.get('expected_monthly_volume')).toBe('500');
     expect(kyc.query.get('mode')).toBe('sandbox');
     expect(kyc.query.has('id_front_image')).toBe(false);
     expect(kyc.body.get('id_front_image')).toBe(
