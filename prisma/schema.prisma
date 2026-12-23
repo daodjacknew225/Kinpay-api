@@ -992,6 +992,8 @@ model VirtualCard {
   statusReason     String?           @map("motif_statut") @db.VarChar(255)
   activatedAt      DateTime?         @map("activee_le")
   terminatedAt     DateTime?         @map("resiliee_le")
+  /// Carte non créée retirée de « Mes cartes » par le titulaire (toujours visible en console)
+  hiddenAt         DateTime?         @map("masquee_le")
   createdAt        DateTime          @default(now()) @map("cree_le")
   updatedAt        DateTime          @updatedAt @map("modifie_le")
 

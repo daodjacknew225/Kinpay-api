@@ -3491,6 +3491,28 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /me/cards/{id}/hide:
+    post:
+      tags:
+        - Espaces web
+      summary: Espace client — retirer une carte non créée de « Mes cartes » (D51)
+      description: >-
+        Seulement une carte non créée (FAILED). Elle reste visible dans la console ; le journal
+        d'audit garde « Carte non créée retirée de la liste ». Sans effet si déjà retirée.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Carte retirée de la liste
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
   /me/cards/{id}/transactions:
     get:
       tags:

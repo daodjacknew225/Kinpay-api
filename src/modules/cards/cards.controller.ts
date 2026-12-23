@@ -69,6 +69,12 @@ export async function freeze(req: Request, res: Response): Promise<void> {
   res.json(await service.spaceFreeze(accountId(req), param(req, 'id'), true, requestContext(req)));
 }
 
+/** Retirer une carte non créée de « Mes cartes » (sans PIN : rien ne change sur l'argent). */
+export async function hide(req: Request, res: Response): Promise<void> {
+  await service.spaceHide(accountId(req), param(req, 'id'), requestContext(req));
+  res.status(204).end();
+}
+
 /** Dégeler : PIN exigé (la carte redevient utilisable). */
 export async function unfreeze(req: Request, res: Response): Promise<void> {
   const { pin } = parse(cardPinSchema, req.body);

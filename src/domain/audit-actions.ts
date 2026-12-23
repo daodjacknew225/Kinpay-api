@@ -94,6 +94,7 @@ export const AUDIT_ACTIONS = {
   VIRTUAL_CARD_UNFROZEN: { type: 'TRANSACTION', label: 'Carte virtuelle dégelée' },
   VIRTUAL_CARD_TERMINATED: { type: 'TRANSACTION', label: 'Carte virtuelle résiliée' },
   VIRTUAL_CARD_REVEALED: { type: 'TRANSACTION', label: 'Numéro de carte affiché' },
+  VIRTUAL_CARD_HIDDEN: { type: 'TRANSACTION', label: 'Carte non créée retirée de la liste' },
   VIRTUAL_CARD_SETTINGS_UPDATED: { type: 'SETTINGS', label: 'Réglages des cartes modifiés' },
   MOBILE_MONEY_SUCCEEDED: { type: 'TRANSACTION', label: 'Opération mobile money réussie' },
   MOBILE_MONEY_FAILED: { type: 'TRANSACTION', label: 'Opération mobile money échouée' },

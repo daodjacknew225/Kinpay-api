@@ -1256,9 +1256,13 @@ export async function spaceCards(accountId: string): Promise<SpaceCardsDto> {
     holder: holder ? holderDto(holder) : null,
     prefill: { email: account.email, line1: account.address, city: account.city },
     birthDateRequired: !account.birthDate,
-    // Cartes non créées : seulement les 7 derniers jours
+    // Cartes non créées : seulement les 7 derniers jours, et pas celles retirées de la liste
     cards: cards
-      .filter((c) => c.status !== 'FAILED' || Date.now() - c.createdAt.getTime() < 7 * 86_400_000)
+      .filter(
+        (c) =>
+          c.status !== 'FAILED' ||
+          (!c.hiddenAt && Date.now() - c.createdAt.getTime() < 7 * 86_400_000),
+      )
       .map(cardDto),
   };
 }
@@ -1383,6 +1387,33 @@ export async function spaceFreeze(
     { ...ctx, adminId: null },
   );
   return cardDto(await loadCard(cardId));
+}
+
+/** Carte non créée retirée de « Mes cartes » par le titulaire (reste visible dans la console). */
+export async function spaceHide(
+  accountId: string,
+  cardId: string,
+  ctx: RequestContext,
+): Promise<void> {
+  const card = await ownCard(accountId, cardId);
+  if (card.status !== 'FAILED') throw AppError.conflict('VIRTUAL_CARD_NOT_FAILED');
+  if (card.hiddenAt) return;
+  const account = await prisma().account.findUniqueOrThrow({ where: { id: accountId } });
+  await prisma().$transaction(async (tx) => {
+    await tx.virtualCard.update({ where: { id: card.id }, data: { hiddenAt: new Date() } });
+    await recordAudit(
+      tx,
+      { ...ctx, adminId: null },
+      {
+        action: 'VIRTUAL_CARD_HIDDEN',
+        targetType: 'ACCOUNT',
+        targetId: accountId,
+        targetLabel: accountDisplayName(account),
+        detail: `Carte non créée retirée de la liste par le titulaire · ${cardLabel(card)}`,
+        after: { cardId: card.id },
+      },
+    );
+  });
 }
 
 async function adminCard(id: string): Promise<VirtualCard> {

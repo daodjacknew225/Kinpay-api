@@ -78,6 +78,7 @@ export function spaceRoutes(): Router {
   router.post('/cards/:id/freeze', limit.session, ...client, cards.freeze);
   router.post('/cards/:id/unfreeze', limit.credentials, ...client, cards.unfreeze);
   router.post('/cards/:id/reveal', limit.credentials, ...client, cards.reveal);
+  router.post('/cards/:id/hide', limit.session, ...client, cards.hide);
   router.get('/cards/:id/transactions', ...client, cards.transactions);
 
   return router;

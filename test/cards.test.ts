@@ -628,6 +628,29 @@ describe('Cartes virtuelles (D51)', () => {
     expect((await cards(c.auth)).cards[0]).toMatchObject({ status: 'ACTIVE' });
   });
 
+  it('retirer une carte non créée de la liste : masquée pour le client, gardée en console', async () => {
+    const c = await client();
+    zp.kycOnSubmit = 'rejected';
+    const failed = (await activate(c.auth)).body as VirtualCardDto;
+    expect(failed.status).toBe('FAILED');
+    const hide = () => request(app).post(`/api/me/cards/${failed.id}/hide`).set(c.auth);
+    expect((await hide()).status).toBe(204);
+    expect((await hide()).status).toBe(204); // déjà retirée : sans effet
+    expect((await cards(c.auth)).cards).toHaveLength(0);
+    expect(await db.virtualCard.count({ where: { id: failed.id } })).toBe(1);
+    expect(await db.auditLog.count({ where: { action: 'VIRTUAL_CARD_HIDDEN' } })).toBe(1);
+    // Carte d'un autre client : introuvable ; carte active : refusée
+    const other = await client();
+    expect(
+      (await request(app).post(`/api/me/cards/${failed.id}/hide`).set(other.auth)).status,
+    ).toBe(404);
+    zp.kycOnSubmit = 'approved';
+    const { auth, card } = await withCard();
+    const active = await request(app).post(`/api/me/cards/${card.id}/hide`).set(auth);
+    expect(active.status).toBe(409);
+    expect(active.body.error.code).toBe('VIRTUAL_CARD_NOT_FAILED');
+  });
+
   it('paie en francs au cours de vente KinPay du dollar', async () => {
     const c = await client();
     await db.exchangeRate.create({

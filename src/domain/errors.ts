@@ -138,6 +138,7 @@ export const ERROR_MESSAGES = {
   VIRTUAL_CARD_AMOUNT_TOO_LOW: 'Montant inférieur au minimum demandé pour la carte.',
   VIRTUAL_CARD_NOT_ACTIVE: 'Cette opération n’est possible que sur une carte active.',
   VIRTUAL_CARD_NOT_FROZEN: 'Cette carte n’est pas gelée.',
+  VIRTUAL_CARD_NOT_FAILED: 'Seule une carte non créée peut être retirée de la liste.',
   VIRTUAL_CARD_BALANCE_TOO_LOW: 'Le solde de la carte est insuffisant pour ce retrait.',
   VIRTUAL_CARD_HOLDER_REJECTED:
     'Votre identité a été refusée par l’émetteur des cartes. Vérifiez vos informations ou contactez le support.',
