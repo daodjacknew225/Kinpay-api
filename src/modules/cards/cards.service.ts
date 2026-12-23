@@ -513,11 +513,21 @@ async function saveKyc(holder: CardHolder, k: ziiro.ZiiroKyc, submitted: boolean
   });
 }
 
+/** Motif de refus montré au titulaire : le pays refusé en clair, sinon le texte de l'émetteur. */
+function rejectionReason(message: string): string {
+  return ziiro.isCountryRefusal(message)
+    ? 'pays de résidence non pris en charge par l’émetteur'
+    : message;
+}
+
+/** Émetteur injoignable ou état illisible : nouvel essai espacé, pour ne pas insister. */
+const RETRY_AFTER_MS = 5 * 60_000;
+
 /**
  * Avance la vérification d'identité : dépôt du dossier s'il n'est pas transmis, sinon lecture de
- * son état. Émetteur injoignable → nouvel essai à la prochaine vérification.
+ * son état. Émetteur injoignable ou état illisible → null (nouvel essai plus tard, espacé).
  */
-async function progressHolder(cfg: ZiiroConfig, holder: CardHolder): Promise<CardHolder> {
+async function progressHolder(cfg: ZiiroConfig, holder: CardHolder): Promise<CardHolder | null> {
   if (holder.status === 'REJECTED') return holder;
   if (holder.status === 'APPROVED' && holder.customerId) return holder;
   try {
@@ -538,7 +548,7 @@ async function progressHolder(cfg: ZiiroConfig, holder: CardHolder): Promise<Car
         } catch {
           return saveKyc(
             holder,
-            { status: 'REJECTED', customerId: null, reason: err.message },
+            { status: 'REJECTED', customerId: null, reason: rejectionReason(err.message) },
             true,
           );
         }
@@ -551,7 +561,7 @@ async function progressHolder(cfg: ZiiroConfig, holder: CardHolder): Promise<Car
         { accountId: holder.accountId, err: err.message },
         'KYC carte : vérification impossible',
       );
-      return holder;
+      return null;
     }
     throw err;
   }
@@ -802,7 +812,16 @@ export async function advanceIssue(opId: string): Promise<void> {
   });
   let holder = await db.cardHolder.findUnique({ where: { accountId: op.accountId } });
   if (!holder) return;
-  holder = await progressHolder(cfg, holder);
+  const progressed = await progressHolder(cfg, holder);
+  if (!progressed) {
+    // Nouvel essai espacé : ni l'affichage de la page ni le passage périodique n'insistent
+    await db.virtualCardOperation.update({
+      where: { id: op.id },
+      data: { lastCheckedAt: new Date(Date.now() + RETRY_AFTER_MS) },
+    });
+    return;
+  }
+  holder = progressed;
   if (holder.status === 'REJECTED') {
     await fail(
       op.id,

@@ -142,6 +142,10 @@ async function call(
   }
   const json = (await res.json().catch(() => null)) as unknown;
   const obj = isObject(json) ? json : null;
+  // Refus de conformité (pays non pris en charge…) : définitif, jamais réessayé
+  if (res.status === 403 && COMPLIANCE.test(errorMessage(obj, res.status))) {
+    throw new ZiiroRejected(res.status, errorMessage(obj, res.status));
+  }
   if (res.status >= 500 || res.status === 429 || res.status === 401 || res.status === 403) {
     throw new ZiiroUnavailable(`ZiiroPay ${res.status} : ${errorMessage(obj, res.status)}`);
   }
@@ -152,6 +156,14 @@ async function call(
     (typeof obj['status'] === 'string' && /^(error|failed?)$/i.test(obj['status']));
   if (failed) throw new ZiiroRejected(res.status, errorMessage(obj, res.status));
   return obj;
+}
+
+/** Refus de conformité de l'émetteur (403) : pays ou profil non pris en charge. */
+const COMPLIANCE = /compliance|not supported/i;
+
+/** Refus pour pays de résidence non pris en charge (texte de l'émetteur). */
+export function isCountryRefusal(message: string): boolean {
+  return /country\b.*not supported/i.test(message);
 }
 
 /** Premier objet de données de la réponse : `response`, `data`, ou la réponse elle-même. */

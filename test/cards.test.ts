@@ -587,6 +587,47 @@ describe('Cartes virtuelles (D51)', () => {
     );
   });
 
+  it('pays refusé par l’émetteur (403 de conformité) : carte non créée tout de suite, sans nouvel essai', async () => {
+    const c = await client();
+    zp.next = {
+      status: 403,
+      body: {
+        success: false,
+        message: 'Compliance check failed: country "COD" is not supported for compliance reasons',
+      },
+    };
+    const res = await activate(c.auth);
+    expect(res.status).toBe(201);
+    const card = res.body as VirtualCardDto;
+    expect(card.status).toBe('FAILED');
+    expect(card.statusReason).toBe(
+      'Identité refusée par l’émetteur : pays de résidence non pris en charge par l’émetteur.',
+    );
+    await cards(c.auth);
+    await sweepCards();
+    expect(zp.calls.filter((x) => x.path === 'bitvcard/cardkyc')).toHaveLength(1);
+  });
+
+  it('émetteur injoignable au dépôt : nouvel essai espacé, puis carte créée', async () => {
+    const c = await client();
+    zp.down = true;
+    const res = await activate(c.auth);
+    expect(res.status).toBe(201);
+    expect((res.body as VirtualCardDto).status).toBe('PENDING');
+    const tries = () => zp.calls.filter((x) => x.path === 'bitvcard/cardkyc').length;
+    expect(tries()).toBe(1);
+    // Ni l'affichage de la page ni le passage périodique n'insistent pendant le délai
+    await cards(c.auth);
+    await sweepCards();
+    expect(tries()).toBe(1);
+
+    zp.down = false;
+    await db.virtualCardOperation.updateMany({ data: { lastCheckedAt: null } });
+    await sweepCards();
+    expect(tries()).toBe(2);
+    expect((await cards(c.auth)).cards[0]).toMatchObject({ status: 'ACTIVE' });
+  });
+
   it('paie en francs au cours de vente KinPay du dollar', async () => {
     const c = await client();
     await db.exchangeRate.create({
