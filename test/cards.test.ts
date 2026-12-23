@@ -92,7 +92,12 @@ function fakeFetch(url: string, init: RequestInit): Promise<Response> {
       return json(200, {
         success: true,
         message: 'KYC submitted',
-        data: { status: zp.kycOnSubmit },
+        data: {
+          status: zp.kycOnSubmit,
+          customer_id: customerId,
+          completion_link: 'https://verify.ziiro.test/kyc/abc',
+          mode: 'sandbox',
+        },
       });
     }
     case 'bitvcard/cardkycstatus': {
@@ -505,7 +510,12 @@ describe('Cartes virtuelles (D51)', () => {
     const pending = res.body as VirtualCardDto;
     expect(pending.status).toBe('PENDING');
     expect(pending.pendingOperation).toMatchObject({ kind: 'ISSUE', status: 'PENDING' });
-    expect((await cards(c.auth)).holder).toMatchObject({ status: 'PENDING', email: HOLDER.email });
+    // Lien de fin de vérification renvoyé par l'émetteur : montré au titulaire
+    expect((await cards(c.auth)).holder).toMatchObject({
+      status: 'PENDING',
+      email: HOLDER.email,
+      completionLink: 'https://verify.ziiro.test/kyc/abc',
+    });
     expect(await balance({ accountId: c.account.id })).toBe('50');
 
     zp.kyc.get(HOLDER.email)!.status = 'approved';
@@ -513,7 +523,7 @@ describe('Cartes virtuelles (D51)', () => {
     await sweepCards();
     const view = await cards(c.auth);
     expect(view.cards[0]).toMatchObject({ status: 'ACTIVE', last4: '3351' });
-    expect(view.holder?.status).toBe('APPROVED');
+    expect(view.holder).toMatchObject({ status: 'APPROVED', completionLink: null });
   });
 
   it('identité refusée par l’émetteur : carte non créée, client remboursé', async () => {

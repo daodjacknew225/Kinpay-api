@@ -443,7 +443,7 @@ async function saveHolder(tx: Tx, accountId: string, h: CardHolderInput): Promis
   return tx.cardHolder.upsert({
     where: { accountId },
     create: { accountId, ...data },
-    update: { ...data, submittedAt: null, checkedAt: null },
+    update: { ...data, submittedAt: null, checkedAt: null, completionLink: null },
   });
 }
 
@@ -504,6 +504,7 @@ async function saveKyc(holder: CardHolder, k: ziiro.ZiiroKyc, submitted: boolean
     data: {
       status: k.status,
       customerId: k.customerId ?? holder.customerId,
+      completionLink: k.completionLink ?? holder.completionLink,
       rejectionReason:
         k.status === 'REJECTED' ? (k.reason ?? 'Refus de l’émetteur.').slice(0, 255) : null,
       checkedAt: new Date(),
@@ -1164,6 +1165,8 @@ function holderDto(h: CardHolder): CardHolderDto {
     status: h.status,
     email: h.email,
     rejectionReason: h.rejectionReason,
+    // Seulement tant que la vérification est en cours
+    completionLink: h.status === 'PENDING' ? h.completionLink : null,
     placeOfBirth: h.placeOfBirth,
     occupation: h.occupation,
     employmentStatus: h.employmentStatus,

@@ -7534,6 +7534,7 @@ components:
         - status
         - email
         - rejectionReason
+        - completionLink
         - placeOfBirth
         - occupation
         - employmentStatus
@@ -7552,6 +7553,12 @@ components:
         rejectionReason:
           type: string
           nullable: true
+        completionLink:
+          type: string
+          nullable: true
+          description: >-
+            Vérification en cours : lien (https) renvoyé par l'émetteur au dépôt du dossier, où le
+            titulaire termine sa vérification ; null sinon
         placeOfBirth:
           type: string
         occupation:

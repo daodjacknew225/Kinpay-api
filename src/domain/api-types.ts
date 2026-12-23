@@ -1119,6 +1119,8 @@ export interface CardHolderDto {
   status: CardHolderStatus;
   email: string;
   rejectionReason: string | null;
+  /** Vérification en cours : lien où le titulaire la termine chez l'émetteur (https), sinon null. */
+  completionLink: string | null;
   placeOfBirth: string;
   occupation: string;
   employmentStatus: string;

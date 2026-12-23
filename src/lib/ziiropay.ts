@@ -222,6 +222,18 @@ export interface ZiiroKyc {
   status: ZiiroKycStatus;
   customerId: string | null;
   reason: string | null;
+  /** Lien où le titulaire termine sa vérification (https seulement), renvoyé au dépôt. */
+  completionLink?: string | null;
+}
+
+/** Lien https seulement (jamais javascript: ni http:), 1000 caractères au plus. */
+function httpsLink(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 1000) return null;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 function kycStatus(raw: unknown): ZiiroKycStatus {
@@ -237,6 +249,7 @@ function toKyc(json: Json): ZiiroKyc {
     status: kycStatus(find(p, ['status', 'kyc_status'])),
     customerId: str(find(p, ['customer_id', 'customerId'])),
     reason: str(find(p, ['reason', 'rejection_reason', 'comment'])),
+    completionLink: httpsLink(find(p, ['completion_link', 'completionLink'])),
   };
 }
 
@@ -269,8 +282,16 @@ export async function submitKyc(cfg: ZiiroConfig, k: CardKycInput): Promise<Ziir
     },
     { id_front_image: k.idFrontImage },
   );
-  logger.info({ shape: shape(json) }, 'ZiiroPay : vérification d’identité déposée');
-  return toKyc(json);
+  const kyc = toKyc(json);
+  logger.info(
+    {
+      shape: shape(json),
+      status: String(find(payload(json), ['status', 'kyc_status']) ?? ''),
+      completionLink: !!kyc.completionLink,
+    },
+    'ZiiroPay : vérification d’identité déposée',
+  );
+  return kyc;
 }
 
 /** État de la vérification d'identité, par adresse e-mail. */

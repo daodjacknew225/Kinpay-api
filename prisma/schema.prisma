@@ -949,6 +949,8 @@ model CardHolder {
   /// Identifiant client chez l'émetteur, connu une fois l'identité vérifiée
   customerId            String?          @map("client_emetteur_id") @db.VarChar(64)
   rejectionReason       String?          @map("motif_refus") @db.VarChar(255)
+  /// Lien de fin de vérification chez l'émetteur (`completion_link`), à ouvrir par le titulaire
+  completionLink        String?          @map("lien_verification") @db.VarChar(1000)
   placeOfBirth          String           @map("lieu_naissance") @db.VarChar(100)
   occupation            String           @map("profession") @db.VarChar(100)
   employmentStatus      String           @map("situation_pro") @db.VarChar(30)
