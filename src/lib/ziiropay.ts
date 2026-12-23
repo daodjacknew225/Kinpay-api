@@ -222,17 +222,42 @@ export interface ZiiroKyc {
   status: ZiiroKycStatus;
   customerId: string | null;
   reason: string | null;
-  /** Lien où le titulaire termine sa vérification (https seulement), renvoyé au dépôt. */
+  /** Lien où le titulaire termine sa vérification (http ou https), renvoyé au dépôt. */
   completionLink?: string | null;
 }
 
-/** Lien https seulement (jamais javascript: ni http:), 1000 caractères au plus. */
-function httpsLink(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > 1000) return null;
+/**
+ * Lien web (http ou https, jamais javascript: ni data:), 1000 caractères au plus ; un chemin
+ * relatif est complété avec l'adresse de l'émetteur.
+ */
+function webLink(raw: unknown, base?: string): string | null {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 1000) return null;
   try {
-    return new URL(raw).protocol === 'https:' ? raw : null;
+    const url = new URL(raw.trim(), base);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
   } catch {
     return null;
+  }
+}
+
+/** Lien de fin de vérification brut : texte, ou objet portant `url` / `link` / `href`. */
+function rawCompletionLink(json: Json): unknown {
+  const raw = payload(json)['completion_link'] ?? payload(json)['completionLink'];
+  if (isObject(raw)) return raw['url'] ?? raw['link'] ?? raw['href'] ?? raw;
+  return raw;
+}
+
+/** Forme du lien reçu, pour le journal (jamais le chemin ni le jeton). */
+function describeLink(raw: unknown): string {
+  if (raw == null || raw === '') return 'absent';
+  if (isObject(raw)) return `objet (${Object.keys(raw).join(',')})`;
+  if (typeof raw !== 'string') return `non-texte (${typeof raw})`;
+  if (raw.length > 1000) return `trop long (${raw.length})`;
+  try {
+    const url = new URL(raw);
+    return `${url.protocol}//${url.host} (${raw.length} car.)`;
+  } catch {
+    return `relatif (${raw.length} car.)`;
   }
 }
 
@@ -249,7 +274,7 @@ function toKyc(json: Json): ZiiroKyc {
     status: kycStatus(find(p, ['status', 'kyc_status'])),
     customerId: str(find(p, ['customer_id', 'customerId'])),
     reason: str(find(p, ['reason', 'rejection_reason', 'comment'])),
-    completionLink: httpsLink(find(p, ['completion_link', 'completionLink'])),
+    completionLink: webLink(rawCompletionLink(json)),
   };
 }
 
@@ -283,11 +308,13 @@ export async function submitKyc(cfg: ZiiroConfig, k: CardKycInput): Promise<Ziir
     { id_front_image: k.idFrontImage },
   );
   const kyc = toKyc(json);
+  const rawLink = rawCompletionLink(json);
+  kyc.completionLink = webLink(rawLink, new URL(cfg.url).origin);
   logger.info(
     {
       shape: shape(json),
       status: String(find(payload(json), ['status', 'kyc_status']) ?? ''),
-      completionLink: !!kyc.completionLink,
+      completionLink: describeLink(rawLink),
     },
     'ZiiroPay : vérification d’identité déposée',
   );

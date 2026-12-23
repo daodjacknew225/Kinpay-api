@@ -35,6 +35,8 @@ const zp = {
   calls: [] as { method: string; path: string; query: URLSearchParams; body: URLSearchParams }[],
   /** État rendu au dépôt de la vérification d'identité. */
   kycOnSubmit: 'approved',
+  /** Lien de fin de vérification renvoyé au dépôt (texte, objet, relatif…). */
+  completionLink: 'https://verify.ziiro.test/kyc/abc' as unknown,
   next: null as { status: number; body: unknown } | null,
   /** Panne : appel refusé avant traitement. */
   down: false,
@@ -95,7 +97,7 @@ function fakeFetch(url: string, init: RequestInit): Promise<Response> {
         data: {
           status: zp.kycOnSubmit,
           customer_id: customerId,
-          completion_link: 'https://verify.ziiro.test/kyc/abc',
+          completion_link: zp.completionLink,
           mode: 'sandbox',
         },
       });
@@ -196,6 +198,7 @@ beforeEach(async () => {
   zp.cards.clear();
   zp.calls.length = 0;
   zp.kycOnSubmit = 'approved';
+  zp.completionLink = 'https://verify.ziiro.test/kyc/abc';
   zp.next = null;
   zp.down = false;
   zp.timeoutAfterCreate = false;
@@ -524,6 +527,27 @@ describe('Cartes virtuelles (D51)', () => {
     const view = await cards(c.auth);
     expect(view.cards[0]).toMatchObject({ status: 'ACTIVE', last4: '3351' });
     expect(view.holder).toMatchObject({ status: 'APPROVED', completionLink: null });
+  });
+
+  it('lien de fin de vérification relatif ou en objet : complété avec l’adresse de l’émetteur', async () => {
+    const c = await client();
+    await credit(await admin(), c.account.id, 'USD', '50');
+    zp.kycOnSubmit = 'pending';
+    zp.completionLink = { url: '/kyc/complete/xyz' };
+    expect((await activate(c.auth)).status).toBe(201);
+    expect((await cards(c.auth)).holder).toMatchObject({
+      status: 'PENDING',
+      completionLink: 'https://ziiro.test/kyc/complete/xyz',
+    });
+  });
+
+  it('lien de fin de vérification dangereux : ignoré', async () => {
+    const c = await client();
+    await credit(await admin(), c.account.id, 'USD', '50');
+    zp.kycOnSubmit = 'pending';
+    zp.completionLink = 'javascript:alert(1)';
+    expect((await activate(c.auth)).status).toBe(201);
+    expect((await cards(c.auth)).holder).toMatchObject({ status: 'PENDING', completionLink: null });
   });
 
   it('identité refusée par l’émetteur : carte non créée, client remboursé', async () => {
