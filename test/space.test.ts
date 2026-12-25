@@ -4,11 +4,13 @@ import type {
   AccountListResponse,
   ActivationCodeDto,
   SpaceLoginResponse,
+  SpaceMeDto,
   SpaceTransactionDetailDto,
   SpaceTransactionListResponse,
   SpaceWalletsDto,
 } from '../src/domain';
 import request from 'supertest';
+import { encrypt } from '../src/lib/crypto';
 import { disconnectPrisma } from '../src/lib/prisma';
 import { app, auditCount, cookiesOf, db, loginAs, resetDb } from './helpers';
 
@@ -253,6 +255,54 @@ describe('Espaces web : connexion et sessions (D43)', () => {
     expect(await db.accountSession.count({ where: { accountId: acc.id, revokedAt: null } })).toBe(
       0,
     );
+  });
+
+  it('photo du titulaire : téléversée, sinon son selfie KYC validé ; marchand : logo seulement', async () => {
+    const { account: acc, auth } = await activated();
+    const me = async (headers: Record<string, string>) =>
+      ((await request(app).get('/api/me').set(headers)).body as SpaceMeDto).photoUrl;
+    expect(await me(auth)).toBeNull();
+
+    // Selfie du dernier dossier validé
+    const { admin } = await loginAs('Conformité');
+    await db.kycSubmission.create({
+      data: {
+        accountId: acc.id,
+        profile: 'CLIENT',
+        requestedLevel: 2,
+        status: 'APPROVED',
+        idType: 'VOTER_CARD',
+        idNumberEncrypted: encrypt('123456784821'),
+        idLast4: '4821',
+        checklist: {},
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        documents: {
+          create: [
+            {
+              kind: 'SELFIE',
+              storageKey: `kyc/${acc.id}/selfie.jpg`,
+              mimeType: 'image/jpeg',
+              size: 10,
+            },
+          ],
+        },
+      },
+    });
+    expect(await me(auth)).toMatch(new RegExp(`^/api/files/kyc/${acc.id}/selfie\\.jpg\\?expires=`));
+
+    // Photo téléversée par l'équipe : prioritaire ; aussi dans la réponse de connexion
+    await db.account.update({
+      where: { id: acc.id },
+      data: { photoKey: `accounts/${acc.id}.jpg` },
+    });
+    expect(await me(auth)).toMatch(new RegExp(`^/api/files/accounts/${acc.id}\\.jpg\\?`));
+    const login = (await spaceLogin(acc.phone)).body as SpaceLoginResponse;
+    expect(login.me.photoUrl).toMatch(/^\/api\/files\/accounts\//);
+
+    // Marchand sans logo : pas de selfie du gérant
+    const merchant = await activated('MERCHANT');
+    expect(await me(merchant.auth)).toBeNull();
   });
 
   it('jetons séparés : un jeton de titulaire n’ouvre pas la console, et inversement', async () => {

@@ -6615,6 +6615,7 @@ components:
           kycLevel,
           createdAt,
           lastLoginAt,
+          photoUrl,
         ]
       properties:
         id:
@@ -6647,6 +6648,13 @@ components:
           type: string
           format: date-time
           nullable: true
+        photoUrl:
+          type: string
+          nullable: true
+          description: >-
+            Photo de profil (lien signé de 5 min), la même que sur la console : téléversée par
+            l'équipe, sinon selfie du dernier dossier KYC validé ; pour un marchand, son logo
+            seulement (D33, D40). null = initiales.
     SpaceLoginResponse:
       type: object
       required: [accessToken, expiresIn, me]

@@ -62,15 +62,19 @@ function clearSessionCookies(res: Response): void {
   res.clearCookie(SPACE_CSRF_COOKIE, { ...cookieBase(), path: '/' });
 }
 
-function sessionResponse(account: Account, session: IssuedSession): SpaceLoginResponse {
+async function sessionResponse(
+  account: Account,
+  session: IssuedSession,
+): Promise<SpaceLoginResponse> {
   const access = signAccountAccessToken(account.id, session.familyId);
-  return { accessToken: access.token, expiresIn: access.expiresIn, me: auth.toSpaceMe(account) };
+  const me = auth.toSpaceMe(account, await auth.spacePhotoUrl(account));
+  return { accessToken: access.token, expiresIn: access.expiresIn, me };
 }
 
 async function openSession(req: Request, res: Response, account: Account): Promise<void> {
   const session = await issueAccountSession(account.id, requestContext(req));
   setSessionCookies(res, session);
-  res.json(sessionResponse(account, session));
+  res.json(await sessionResponse(account, session));
 }
 
 function currentAccount(req: Request): AuthenticatedAccount {
@@ -105,7 +109,7 @@ export async function refresh(req: Request, res: Response): Promise<void> {
     const { accountId, session } = await rotateAccountSession(token, requestContext(req));
     const account = await prisma().account.findUniqueOrThrow({ where: { id: accountId } });
     setSessionCookies(res, session);
-    res.json(sessionResponse(account, session));
+    res.json(await sessionResponse(account, session));
   } catch (err) {
     clearSessionCookies(res);
     throw err;
@@ -124,7 +128,7 @@ export async function logout(req: Request, res: Response): Promise<void> {
 export async function me(req: Request, res: Response): Promise<void> {
   const account = await prisma().account.findUnique({ where: { id: currentAccount(req).id } });
   if (!account) throw AppError.unauthorized();
-  res.json(auth.toSpaceMe(account));
+  res.json(auth.toSpaceMe(account, await auth.spacePhotoUrl(account)));
 }
 
 export async function changePin(req: Request, res: Response): Promise<void> {

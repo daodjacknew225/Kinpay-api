@@ -730,6 +730,12 @@ export interface SpaceMeDto {
   createdAt: string;
   /** Dernière connexion à l’espace (celle-ci comprise). */
   lastLoginAt: string | null;
+  /**
+   * Photo de profil (lien signé de 5 min), la même que sur la console : téléversée par l'équipe,
+   * sinon selfie du dernier dossier KYC validé ; pour un marchand, son logo seulement (D33, D40) ;
+   * null = initiales.
+   */
+  photoUrl: string | null;
 }
 
 export interface SpaceLoginResponse {

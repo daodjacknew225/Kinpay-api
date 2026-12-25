@@ -19,7 +19,9 @@ import type { Account } from '@prisma/client';
 import { AppError } from '../../lib/app-error';
 import { hashPassword, verifyDummyPassword, verifyPassword } from '../../lib/crypto';
 import { prisma } from '../../lib/prisma';
+import { signedFileUrl } from '../../lib/storage';
 import type { RequestContext } from '../../lib/request';
+import { approvedSelfies } from '../accounts/accounts.repository';
 import { recordAudit } from '../audit/audit.service';
 import { createAccountWallets } from '../transactions/ledger';
 import { revokeAccountSessions } from './space-token.service';
@@ -30,7 +32,18 @@ export const PIN_LOCK_MS = 30 * 60 * 1000;
 /** Durée de validité d'un code d'activation remis en main propre. */
 export const ACTIVATION_CODE_TTL_DAYS = 7;
 
-export function toSpaceMe(a: Account): SpaceMeDto {
+/**
+ * Photo du titulaire, comme sur la console (D33) : téléversée par l'équipe, sinon son propre selfie du
+ * dernier dossier KYC validé. Un marchand n'a que son logo téléversé (D40).
+ */
+export async function spacePhotoUrl(a: Account): Promise<string | null> {
+  if (a.photoKey) return signedFileUrl(a.photoKey).url;
+  if (a.type === 'MERCHANT') return null;
+  const selfie = (await approvedSelfies(prisma(), [a.id])).get(a.id);
+  return selfie ? signedFileUrl(selfie).url : null;
+}
+
+export function toSpaceMe(a: Account, photoUrl: string | null): SpaceMeDto {
   return {
     id: a.id,
     type: a.type,
@@ -43,6 +56,7 @@ export function toSpaceMe(a: Account): SpaceMeDto {
     kycLevel: a.kycLevel as KycLevel,
     createdAt: a.createdAt.toISOString(),
     lastLoginAt: a.lastLoginAt?.toISOString() ?? null,
+    photoUrl,
   };
 }
 
